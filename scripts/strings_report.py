@@ -10,13 +10,18 @@ import json
 import re
 import sys
 
-SPECIFIER = re.compile(r"%(?:(\d+)\$)?(?:(lld|d|@)|#@(\w+)@)")
+# %% is a literal percent sign. It's matched along with the placeholders, not removed first, so the text
+# on either side of it can't join into one.
+SPECIFIER = re.compile(r"%%|%(?:(\d+)\$)?(?:(lld|d|@)|#@(\w+)@)")
+SUBSTITUTED = re.compile(r"%%|%arg")
 
 
 def arguments(text, substitutions=None):
     """The arguments a string uses, as {position: its types}. A position with two types can crash the app."""
     found, unnumbered = {}, 0
-    for number, kind, name in SPECIFIER.findall(text.replace("%%", "")):
+    for number, kind, name in SPECIFIER.findall(text):
+        if not (kind or name):
+            continue
         details = (substitutions or {}).get(name, {})
         # Only placeholders without a number of their own are counted in order, as macOS does.
         position = int(number) if number else details.get("argNum")
@@ -32,7 +37,7 @@ def arguments(text, substitutions=None):
 
 def stray(text):
     """Whether a % is left over that isn't %% or a placeholder Disbar uses, such as %s."""
-    return "%" in SPECIFIER.sub("", text.replace("%%", ""))
+    return "%" in SPECIFIER.sub("", text)
 
 
 def units(node):
@@ -92,7 +97,7 @@ def problems(key, localization):
             if not text.strip():
                 yield f"has an empty form for %#@{name}@"
             # %arg is the substitution's own number. Another placeholder in here can crash the app.
-            elif "%arg" not in text or "%" in text.replace("%%", "").replace("%arg", ""):
+            elif "%arg" not in SUBSTITUTED.findall(text) or "%" in SUBSTITUTED.sub("", text):
                 yield f"needs %arg and no other placeholder in %#@{name}@: {text!r}"
 
 
@@ -131,13 +136,17 @@ def report(path):
 
 def same(first, second):
     with open(first, encoding="utf-8") as a, open(second, encoding="utf-8") as b:
-        old, new = json.load(a)["strings"], json.load(b)["strings"]
+        first_catalog, second_catalog = json.load(a), json.load(b)
+    old_source, new_source = first_catalog["sourceLanguage"], second_catalog["sourceLanguage"]
+    old, new = first_catalog["strings"], second_catalog["strings"]
+    if old_source != new_source:
+        print(f"  source language changed: {old_source!r} to {new_source!r}")
     for key in sorted(old.keys() | new.keys()):
         if key not in old:
             print(f"  not in the catalog: {key!r}")
         elif key not in new or old[key] != new[key]:
             print(f"  changed or no longer in the code: {key!r}")
-    return 0 if old == new else 1
+    return 0 if (old_source, old) == (new_source, new) else 1
 
 
 if __name__ == "__main__":
