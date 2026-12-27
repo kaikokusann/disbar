@@ -2,10 +2,12 @@ import Foundation
 
 /// The Trusted Apps list for the menu bar icon (Live Activity hidden for every app, icon shown only
 /// while an untrusted app uses Protection Override). For the Live Activity, trust is the app's own
-/// hidden flag in com.apple.universalaccess; this set mirrors it so switching keeps the list.
+/// hidden flag in com.apple.universalaccess; this set mirrors it so switching keeps the list. A change
+/// macOS hasn't saved is kept in `unsaved` until it has.
 enum TrustStore {
     private static let trustedKey = "trustedProtectionOverrideClients"
     private static let seenKey = "trustSeenProtectionOverrideClients"
+    private static let unsavedKey = "unsavedTrustChanges"
 
     /// An app counts as in control while it used Protection Override within this many seconds
     /// (macOS refreshes DisplayInUseState every few seconds while an app uses it).
@@ -22,6 +24,18 @@ enum TrustStore {
     static var seen: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? []) }
         set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: seenKey) }
+    }
+
+    /// Live Activity flags asked for but not yet read back from disk: true is trusted (hidden).
+    /// Only ProtectionOverrideManager's queue changes it.
+    static var unsaved: [String: Bool] {
+        get { UserDefaults.standard.dictionary(forKey: unsavedKey) as? [String: Bool] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: unsavedKey) }
+    }
+
+    /// Trust as the saved hidden flags show it, except where a change is still unsaved.
+    static func mirrored(hidden: Set<String>, unsaved: [String: Bool]) -> Set<String> {
+        hidden.subtracting(unsaved.filter { !$0.value }.keys).union(unsaved.filter(\.value).keys)
     }
 
     static func setTrusted(_ isTrusted: Bool, _ id: String) {

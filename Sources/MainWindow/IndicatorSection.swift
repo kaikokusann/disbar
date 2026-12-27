@@ -44,7 +44,7 @@ struct IndicatorSection: View {
             let version = ProcessInfo.processInfo.operatingSystemVersion
             return "Disbar can't hide the menu bar icon on macOS \(version.majorVersion).\(version.minorVersion) yet."
         }
-        if !model.preferencesAccess || !model.controlCenterAccess { return "Allow access to Disbar's settings files to change this." }
+        if model.access != .full { return "Allow access to Disbar's settings files to change this." }
         return "The menu bar icon is what macOS shows when a Live Activity is hidden."
     }
 }

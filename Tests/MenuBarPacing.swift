@@ -341,7 +341,11 @@ func testInterceptor() {
         #if DISBAR_TEST
         try await ControlCenterMenuBarHider.testRenamedHome()
         await testEarlyClientDetection()
+        // testRestore() ends by uninstalling, which turns writes off for the rest of the run.
+        await testTrustWrites()
+        await testTapOwnerHides()
         await ControlCenterMenuBarHider.testRestore()
+        await testClientData()
         ControlCenterMenuBarHider.testInterruptedFlips()
         ControlCenterMenuBarHider.testLoggedFlips()
         await ControlCenterMenuBarHider.testFallbackFlips()
@@ -1264,5 +1268,200 @@ func testEarlyClientDetection() async {
     try? await Task.sleep(for: .milliseconds(50))
     precondition(kvoHits == 3, "Expected no KVO callbacks after stop(), got \(kvoHits)")
     print("PASS: tap owner filtering and KVO DisplayInUseState observation")
+}
+
+private let fixtureDomain = "org.disbar.fixture.\(getpid())"
+
+/// Writes DisplayInUseState to the fixture's com.apple.universalaccess.
+private func seedState(_ value: Any?) {
+    let suite = UserDefaults(suiteName: fixtureDomain)!
+    suite.set(value, forKey: "DisplayInUseState")
+    suite.synchronize()
+}
+
+private func stateData(_ clients: [Any]) -> Data {
+    try! PropertyListSerialization.data(fromPropertyList: ["clients": clients], format: .binary, options: 0)
+}
+
+private func stateEntry(_ id: String, lastActivity: Double? = nil) -> [String: Any] {
+    var entry: [String: Any] = ["client": ["identityKey": "bundle:\(id)"]]
+    entry["lastTimedActivityTime"] = lastActivity
+    return entry
+}
+
+private func seedHidden(_ ids: [String]) {
+    let suite = UserDefaults(suiteName: fixtureDomain)!
+    suite.set(ids, forKey: "APIUsageLiveActivityHiddenClients")
+    suite.synchronize()
+}
+
+private func removeFixtures() {
+    ProtectionOverrideManager.fixtureWritable.withLock { $0 = true }
+    ProtectionOverrideManager.fixtureRefusedIDs.withLock { $0 = [] }
+    for name in [fixtureDomain, ProcessInfo.processInfo.processName] {
+        UserDefaults.standard.removePersistentDomain(forName: name)
+    }
+}
+
+private func loadClients() async -> [DetectedClient] {
+    await withCheckedContinuation { c in ProtectionOverrideManager.loadDetectedClients { c.resume(returning: $0) } }
+}
+
+/// Trust that couldn't be saved stays as asked for through later refreshes.
+func testTrustWrites() async {
+    typealias M = ProtectionOverrideManager
+    removeFixtures()
+    defer { removeFixtures() }
+    let (a, b, c) = ("com.example.a", "com.example.b", "com.example.c")
+    func trust() async -> Set<String>? {
+        await withCheckedContinuation { c in M.loadSavedTrust { c.resume(returning: $0) } }
+    }
+    func refresh() async {
+        M.applyInBackground()
+        _ = await loadClients()
+    }
+    func setMode(_ mode: LiveActivityMode) async {
+        await withCheckedContinuation { c in M.setModeInBackground(mode) { _ in c.resume() } }
+    }
+    func push(_ trusted: Set<String>) async {
+        await withCheckedContinuation { c in M.applyTrustInBackground(trusted) { _ in c.resume() } }
+    }
+    func hidden() -> Set<String> { Set(M.persistedHiddenClients() ?? []) }
+
+    seedState(stateData([a, b, c].map { stateEntry($0) }))
+    seedHidden([])
+    await setMode(.allApps)
+    precondition(hidden() == [a, b, c])
+
+    // Every write is denied: the old flags stay readable, and b and c must not become trusted.
+    M.fixtureWritable.withLock { $0 = false }
+    await setMode(.selectedApps)
+    await push([a])
+    for _ in 0..<2 {
+        await refresh()
+        let trusted = await trust()
+        precondition(trusted == [a] && hidden() == [a, b, c])
+    }
+    precondition(TrustStore.unsaved == [b: false, c: false])
+    print("PASS: denied trust writes don't widen trust on later refreshes")
+
+    // One app's write goes through and the other's doesn't.
+    M.fixtureWritable.withLock { $0 = true }
+    M.fixtureRefusedIDs.withLock { $0 = [c] }
+    await refresh()
+    var trusted = await trust()
+    precondition(hidden() == [a, c] && trusted == [a] && TrustStore.unsaved == [c: false])
+    // Changes made in System Settings still count for every app without an unsaved one.
+    seedHidden([b, c])
+    await refresh()
+    trusted = await trust()
+    precondition(trusted == [b] && hidden() == [b, c], "an outside change was overridden")
+    M.fixtureRefusedIDs.withLock { $0 = [] }
+    await refresh()
+    trusted = await trust()
+    precondition(hidden() == [b] && trusted == [b] && TrustStore.unsaved.isEmpty)
+    print("PASS: a partly saved trust change is retried, and outside changes are kept")
+
+    // A single switch that couldn't be saved.
+    M.fixtureRefusedIDs.withLock { $0 = [b] }
+    await withCheckedContinuation { c in M.setHiddenInBackground(false, forClients: [b]) { _ in c.resume() } }
+    trusted = await trust()
+    precondition(trusted == [] && hidden() == [b] && TrustStore.unsaved == [b: false])
+    // All Apps replaces the per-app choices.
+    await setMode(.allApps)
+    precondition(TrustStore.unsaved.isEmpty)
+    print("PASS: an unsaved switch is kept until All Apps replaces it")
+}
+
+/// A DisplayInUseState that can't be fully read says nothing about which apps have gone.
+@MainActor
+func testClientData() async {
+    typealias M = ProtectionOverrideManager
+    removeFixtures()
+    defer { removeFixtures() }
+    let (active, removed) = ("com.example.active", "com.example.removed")
+    let removedKey = "removedLiveActivityClients"
+    seedHidden([])
+
+    let incomplete: [Any] = [
+        "oops",
+        Data([1, 2, 3]),
+        try! PropertyListSerialization.data(fromPropertyList: ["other": 1], format: .binary, options: 0),
+        stateData([stateEntry(active), ["client": [String: Any]()]]),
+        stateData([stateEntry(active), "not an entry"]),
+    ]
+    for state in incomplete {
+        UserDefaults.standard.set([removed], forKey: removedKey)
+        seedState(state)
+        let clients = await loadClients()
+        precondition(M.removedClients == [removed], "forgot a removed app after reading \(state)")
+        if let data = state as? Data, LiveActivityClientWatcher.clientIDs(in: data)?.isEmpty == false {
+            precondition(clients.map(\.id) == [active], "the readable entries are still listed")
+        }
+    }
+    for state in [stateData([stateEntry(active)]), stateData([]), nil] as [Data?] {
+        UserDefaults.standard.set([removed], forKey: removedKey)
+        seedState(state)
+        _ = await loadClients()
+        precondition(M.removedClients.isEmpty)
+    }
+    print("PASS: only a fully read client list forgets removed apps")
+
+    // The saved time is rewritten only for a change over 30 s. The returned one is exact.
+    let used = "com.example.used"
+    seedHidden([used])
+    func age() async -> TimeInterval {
+        let client = await loadClients().first { $0.id == used }!
+        return Date().timeIntervalSince(client.lastUsed!)
+    }
+    func savedAge() -> TimeInterval {
+        let saved = UserDefaults.standard.dictionary(forKey: "liveActivityLastUsed") as! [String: Date]
+        return Date().timeIntervalSince(saved[used]!)
+    }
+    let uptime = ProcessInfo.processInfo.systemUptime
+    precondition(uptime > 100, "the Mac has only just started")
+    seedState(stateData([stateEntry(used, lastActivity: uptime - 95)]))
+    let first = await age()
+    precondition((94..<105).contains(first))
+    seedState(stateData([stateEntry(used, lastActivity: ProcessInfo.processInfo.systemUptime - 70)]))
+    let second = await age()
+    precondition((69..<80).contains(second), "returned a stale time: \(second)")
+    seedState(stateData([]))
+    let later = await age()
+    precondition((69..<80).contains(later), "lost the latest time: \(later)")
+    precondition((94..<115).contains(savedAge()), "saved more often than every 30 s")
+    print("PASS: last-use times stay exact between saves")
+}
+
+/// The callback makes Disbar expect an icon, so it needs a hide that was saved.
+func testTapOwnerHides() async {
+    typealias M = ProtectionOverrideManager
+    removeFixtures()
+    defer { removeFixtures() }
+    seedHidden([])
+    await withCheckedContinuation { c in M.setModeInBackground(.allApps) { _ in c.resume() } }
+    let calls = OSAllocatedUnfairLock(initialState: 0)
+    func hide(_ owners: [String]) async -> Int {
+        M.hideActiveTapOwnersInBackground(onHidden: { calls.withLock { $0 += 1 } }, tapOwners: { owners })
+        await withCheckedContinuation { c in M.afterPendingWrites { c.resume() } }
+        return calls.withLock { $0 }
+    }
+    let (tap, other) = ("com.example.tap", "com.example.other")
+    M.fixtureWritable.withLock { $0 = false }
+    var count = await hide([tap])
+    precondition(count == 0)
+    M.fixtureWritable.withLock { $0 = true }
+    M.fixtureRefusedIDs.withLock { $0 = [tap] }
+    count = await hide([tap])
+    precondition(count == 0 && M.persistedHiddenClients()?.contains(tap) == false)
+    M.fixtureRefusedIDs.withLock { $0 = [] }
+    count = await hide([tap])
+    precondition(count == 1 && M.persistedHiddenClients()?.contains(tap) == true)
+    count = await hide([tap])
+    precondition(count == 1, "nothing was newly hidden")
+    M.fixtureRefusedIDs.withLock { $0 = [other] }
+    count = await hide([tap, other])
+    precondition(count == 1)
+    print("PASS: tap owners report success only after a saved hide")
 }
 #endif
