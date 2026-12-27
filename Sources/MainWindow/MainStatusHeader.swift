@@ -1,7 +1,6 @@
 import SwiftUI
 
 /// The main window's status header: what Disbar is doing, chosen from the model's state.
-/// Titles say only whether Disbar is enabled or disabled; the message carries the details.
 struct MainStatusHeader: View {
     let model: AppModel
 

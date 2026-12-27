@@ -3,7 +3,6 @@ import SwiftUI
 /// Short numbered instructions shown under a row, in the subheadline style of the Form.
 struct NumberedSteps: View {
     let steps: [LocalizedStringResource]
-    init(_ steps: [LocalizedStringResource]) { self.steps = steps }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

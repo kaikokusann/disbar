@@ -7,13 +7,5 @@ enum LiveActivityMode: String, CaseIterable, Sendable {
     /// Disbar leaves the Live Activity alone.
     case shown
 
-    var title: String {
-        switch self {
-        case .allApps: "Hidden for All Apps"
-        case .selectedApps: "Hidden for Selected Apps"
-        case .shown: "Shown"
-        }
-    }
-
     var hides: Bool { self != .shown }
 }

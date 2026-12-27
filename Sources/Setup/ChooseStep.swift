@@ -48,7 +48,6 @@ struct ChooseStep: View {
                 // Saved before onboarding completes (which starts background work), so nothing runs
                 // with the defaults first.
                 model.apply(indicator, audience)
-                MenuBarHidingManager.shared.hasCompletedOnboarding = true
                 onDone()
             }
             .padding(.horizontal, 24)

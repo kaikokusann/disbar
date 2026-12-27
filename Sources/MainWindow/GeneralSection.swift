@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// "General": open at login, and whether Disbar has the access it needs.
 struct GeneralSection: View {
     let model: AppModel
 

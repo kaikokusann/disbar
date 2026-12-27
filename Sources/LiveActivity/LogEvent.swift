@@ -1,5 +1,3 @@
-import Foundation
-
 /// What a line of the unified log means to Disbar.
 enum LogEvent: Equatable, Sendable {
     /// MenuBarAgent reports a Live Activity as active.

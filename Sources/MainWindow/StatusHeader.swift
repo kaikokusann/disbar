@@ -12,7 +12,6 @@ struct StatusHeader: View {
 
     let title: LocalizedStringResource
     let message: LocalizedStringResource
-    /// Nil when everything is as it should be, so the message stands alone.
     let symbol: String?
     let color: Color
     var action: Action?

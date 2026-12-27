@@ -82,7 +82,6 @@ final class LiveActivityClientWatcher {
     }
 
     private func installEventTapNotification() {
-        guard eventTapToken == NOTIFY_TOKEN_INVALID else { return }
         var token: Int32 = NOTIFY_TOKEN_INVALID
         let status = notify_register_dispatch(
             "com.apple.coregraphics.eventTapAdded",

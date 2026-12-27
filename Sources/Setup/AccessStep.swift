@@ -44,7 +44,7 @@ struct AccessStep: View {
                         }
                     }
                     if !model.protectionOverrideAllowed {
-                        NumberedSteps([
+                        NumberedSteps(steps: [
                             "Click **Open Settings…**",
                             "Click **+** below the list, choose **Disbar**, then click **Add**.",
                             "Click **OK** next to each item, then **Allow System & App Protection Override**.",
@@ -59,7 +59,7 @@ struct AccessStep: View {
                         if model.access != .full {
                             DisclosureGroup(isExpanded: $showsFullDiskAccess) {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    NumberedSteps([
+                                    NumberedSteps(steps: [
                                         "Click **Open Full Disk Access Settings…** below, then **Full Disk Access**.",
                                         "Click **+**, choose **Disbar**, then click **Add**.",
                                         "Click **Bypass System Protections**, then **OK** next to each item and **Turn On Full Disk Access**.",
