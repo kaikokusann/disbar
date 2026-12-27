@@ -41,8 +41,9 @@ for h in $(grep -oE '@[A-Za-z0-9-]+' "$file" | tr -d @ | sort -u); do
 done
 
 if [[ -n $pr ]]; then
-  if gh pr view "$pr" --repo "$repo" --json body --jq .body |
-     grep -niE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:? +(https://github\.com/[^ ]+/)?#?[0-9]+'; then
+  if ! body=$(gh pr view "$pr" --repo "$repo" --json body --jq .body); then
+    problem "couldn't read PR #$pr"
+  elif grep -niE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:? +(https://github\.com/[^ ]+/)?#?[0-9]+' <<<"$body"; then
     problem "PR #$pr body uses a closing keyword"
   fi
 fi

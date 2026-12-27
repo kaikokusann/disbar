@@ -54,5 +54,6 @@ fi
 
 sync
 hdiutil detach "$MOUNT" -quiet
+ATTACHED=0
 hdiutil convert "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG" >/dev/null
 echo "DMG: $DMG"

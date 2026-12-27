@@ -18,6 +18,11 @@ if [[ -n "$(git status --porcelain)" ]]; then
     echo "error: working tree is not clean; commit or stash changes first" >&2
     exit 1
 fi
+# The new release goes in after this marker. A missing appcast.xml is created with it below.
+if [[ -f appcast.xml && "$(grep -oF '<!-- ITEMS -->' appcast.xml | wc -l)" -ne 1 ]]; then
+    echo "error: appcast.xml needs exactly one <!-- ITEMS --> marker" >&2
+    exit 1
+fi
 
 VERSION="$(plutil -extract CFBundleShortVersionString raw Info.plist)"
 BUILD="$(plutil -extract CFBundleVersion raw Info.plist)"

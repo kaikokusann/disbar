@@ -45,10 +45,12 @@ ditto "$SPARKLE_DIR/Sparkle.framework" "$FRAMEWORKS_DIR/Sparkle.framework"
 cp "$ROOT_DIR/Info.plist" "$CONTENTS/Info.plist"
 xcrun xcstringstool compile "$ROOT_DIR/Localization/Localizable.xcstrings" --output-directory "$RESOURCES_DIR"
 if [[ -d "$ROOT_DIR/Assets/AppIcon.icon" ]] && xcrun --find actool >/dev/null 2>&1; then
+    actool_plist="$(mktemp -t disbar_actool)"
+    trap 'rm -f "$actool_plist"' EXIT
     xcrun actool "$ROOT_DIR/Assets/AppIcon.icon" \
         --compile "$RESOURCES_DIR" \
         --output-format human-readable-text \
-        --output-partial-info-plist "$(mktemp -t disbar_actool)" \
+        --output-partial-info-plist "$actool_plist" \
         --app-icon AppIcon \
         --include-all-app-icons \
         --enable-on-demand-resources NO \
