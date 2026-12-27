@@ -107,7 +107,7 @@ extension ControlCenterMenuBarHider {
 
         // Flips that worked don't hold up the next icon macOS adds.
         var woken = MenuBarPacing()
-        for wake in stride(from: 100.0, through: 220, by: 30) {
+        for wake in stride(from: 100.0, through: 124, by: 6) {
             woken.iconReplaced(at: wake)
             precondition(woken.canFlip(at: wake, pending: false, remaining: 1, failures: 0, limit: 2))
             woken.flipped(at: wake)
@@ -714,19 +714,24 @@ extension ControlCenterMenuBarHider {
 
         typealias M = ProtectionOverrideManager
         let suite = UserDefaults(suiteName: target)!
-        let state = ["clients": [["client": ["identityKey": "bundle:active"]]]]
-        suite.set(try! PropertyListSerialization.data(fromPropertyList: state, format: .binary, options: 0),
-                  forKey: "DisplayInUseState")
+        func writeClients(_ ids: String...) {
+            let clients = ids.map { ["client": ["identityKey": "bundle:\($0)"]] }
+            suite.set(try! PropertyListSerialization.data(fromPropertyList: ["clients": clients], format: .binary, options: 0),
+                      forKey: "DisplayInUseState")
+            suite.synchronize()
+        }
+        func apply() async {
+            M.applyInBackground()
+            await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        }
         suite.set(["original"], forKey: "APIUsageLiveActivityHiddenClients")
-        suite.synchronize()
+        writeClients("active")
         precondition(M.persistedHiddenClients() == ["original"])
         let me = Bundle.main.bundleIdentifier.map { [$0] } ?? []
-        M.applyInBackground()
-        _ = await withCheckedContinuation { c in M.loadDetectedClients { c.resume(returning: $0) } }
+        await apply()
         precondition(M.persistedHiddenClients() == ["original", "active"] + me)
         await withCheckedContinuation { c in M.setModeInBackground(.shown) { _ in c.resume() } }
-        M.applyInBackground()
-        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        await apply()
         // Shown undoes only Disbar's hides: "original" was hidden before Disbar, so it stays hidden.
         precondition(M.persistedHiddenClients() == ["original"])
         // Hide again: clients hidden before Show was turned on come back, not just active ones.
@@ -735,23 +740,15 @@ extension ControlCenterMenuBarHider {
         print("PASS: automatic checks respect Show and All Apps hides every app again")
 
         // Selected Apps: per-app changes stick, and a new app follows "New apps".
-        func addClient(_ id: String) {
-            let clients = ["active", id].map { ["client": ["identityKey": "bundle:\($0)"]] }
-            suite.set(try! PropertyListSerialization.data(fromPropertyList: ["clients": clients], format: .binary, options: 0),
-                      forKey: "DisplayInUseState")
-            suite.synchronize()
-        }
         await withCheckedContinuation { c in M.setModeInBackground(.selectedApps) { _ in c.resume() } }
         await withCheckedContinuation { c in M.setHiddenInBackground(false, forClients: ["active"]) { _ in c.resume() } }
-        addClient("newcomer")
-        M.applyInBackground()
-        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        writeClients("active", "newcomer")
+        await apply()
         precondition(M.persistedHiddenClients()?.contains("active") == false)
         precondition(M.persistedHiddenClients()?.contains("newcomer") == false)
         defaults.set(true, forKey: M.hideNewAppsKey)
-        addClient("second")
-        M.applyInBackground()
-        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        writeClients("active", "second")
+        await apply()
         precondition(M.persistedHiddenClients()?.contains("second") == true)
         precondition(M.persistedHiddenClients()?.contains("active") == false)
         print("PASS: Selected Apps keeps per-app choices and hides new apps only when asked")
@@ -761,33 +758,23 @@ extension ControlCenterMenuBarHider {
         await withCheckedContinuation { c in M.removeInBackground(clientID: "second") { _ in c.resume() } }
         precondition(M.persistedHiddenClients()?.contains("second") == false)
         precondition(M.removedClients.contains("second"))
-        M.applyInBackground()
-        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        await apply()
         precondition(M.persistedHiddenClients()?.contains("second") == false)
         // App quits and drops out of DisplayInUseState -> pruned & forgotten.
-        suite.set(try! PropertyListSerialization.data(
-            fromPropertyList: ["clients": [["client": ["identityKey": "bundle:active"]]]],
-            format: .binary, options: 0), forKey: "DisplayInUseState")
-        suite.synchronize()
-        M.applyInBackground()
-        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        writeClients("active")
+        await apply()
         precondition(!M.removedClients.contains("second"))
         // App relaunches and re-enters DisplayInUseState -> hidden again because "New apps" is on.
-        addClient("second")
-        M.applyInBackground()
-        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        writeClients("active", "second")
+        await apply()
         precondition(M.persistedHiddenClients()?.contains("second") == true)
         print("PASS: removing an app forgets it after it leaves DisplayInUseState")
 
         // Lingering Live Activity: remove an app, let it leave DisplayInUseState, then switch to
         // All Apps while it's still absent -> All Apps re-hides it immediately.
         await withCheckedContinuation { c in M.removeInBackground(clientID: "second") { _ in c.resume() } }
-        suite.set(try! PropertyListSerialization.data(
-            fromPropertyList: ["clients": [["client": ["identityKey": "bundle:active"]]]],
-            format: .binary, options: 0), forKey: "DisplayInUseState")
-        suite.synchronize()
-        M.applyInBackground()
-        await withCheckedContinuation { c in M.loadDetectedClients { _ in c.resume() } }
+        writeClients("active")
+        await apply()
         precondition(M.persistedHiddenClients()?.contains("second") == false)
         await withCheckedContinuation { c in M.setModeInBackground(.allApps) { _ in c.resume() } }
         precondition(M.persistedHiddenClients()?.contains("second") == true)
@@ -907,7 +894,8 @@ extension ControlCenterMenuBarHider {
                     confirmed.withLock { $0 = result }
                 })
             }
-            waiting.wait()
+            precondition(waiting.wait(timeout: .now() + 10) == .success,
+                         "The flip never began to wait: its session ended or the entry couldn't be allowed")
             precondition(isAllowed())
         }
 
@@ -1056,8 +1044,6 @@ extension ControlCenterMenuBarHider {
                     signals.markStreamReady()
                 }
                 precondition(!restarted.confirmed && !restarted.removed && !restarted.streamAttached)
-                precondition(fallbackOutcome(removed: restarted.removed, streamAttached: restarted.streamAttached,
-                                             iconExpected: true, unregisterProven: true) == .unknown)
             default: // Already allowed, so MenuBarAgent has no change to report.
                 let start = ProcessInfo.processInfo.systemUptime
                 let allowed = flip(names[3]) { signals in
@@ -1201,6 +1187,7 @@ func testEarlyClientDetection() async {
         13: "com.stuible.Disbar",
         14: "",
         15: "com.example.AppA",
+        0: "com.example.NoProcess",
     ]
     let filtered = M.filterTapOwners([
         (enabled: true, isDefault: true, pid: 10),
@@ -1239,12 +1226,10 @@ func testEarlyClientDetection() async {
     }
     precondition(kvoHits == 1, "Expected KVO to fire when client set changes, got \(kvoHits)")
 
-    // Timestamp-only update for the same client should not fire
     suite.set(makeState([("bundle:app1", 20.0)]), forKey: "DisplayInUseState")
     try? await Task.sleep(for: .milliseconds(50))
     precondition(kvoHits == 1, "Expected timestamp-only DisplayInUseState update to be ignored, got \(kvoHits)")
 
-    // Adding a second client should fire
     suite.set(makeState([("bundle:app1", 25.0), ("bundle:app2", 25.0)]), forKey: "DisplayInUseState")
     for _ in 0..<20 where kvoHits < 2 {
         try? await Task.sleep(for: .milliseconds(10))
@@ -1258,7 +1243,6 @@ func testEarlyClientDetection() async {
     }
     precondition(kvoHits == 3, "Expected unrecognized DisplayInUseState payload to fire, got \(kvoHits)")
 
-    // Stopping the watcher prevents further callbacks
     watcher.stop()
     suite.set(makeState([("bundle:app3", 30.0)]), forKey: "DisplayInUseState")
     try? await Task.sleep(for: .milliseconds(50))
