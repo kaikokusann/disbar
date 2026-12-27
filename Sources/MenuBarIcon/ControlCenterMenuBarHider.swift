@@ -396,8 +396,8 @@ final class ControlCenterMenuBarHider {
             handleActivity()
         case .statusItemRegistered(let isSnapshot):
             guard hidesIcon, !AXIsProcessTrusted() else { return }
-            // Our own flip allows the icon for a moment, which registers its snapshot scenes again.
-            if isSnapshot && (isFlipping || Date().timeIntervalSince(lastBlindFlipFinished) < 2) { return }
+            if isSnapshot && Self.isOwnSnapshot(isFlipping: isFlipping, isSettling: flipSettling,
+                                                sinceLastFlip: Date().timeIntervalSince(lastBlindFlipFinished)) { return }
             Self.interruptAbsence()
             scheduleBlindFlip(.logSignal)
         case .menuExtraRemoved, .statusItemUnregistered, .trackedPreferencesChanged:
@@ -925,8 +925,8 @@ final class ControlCenterMenuBarHider {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isFlipping = false
-                guard self.currentSession == startedSession else { return }
                 if attempted { self.lastAXFlipFinished = Date() }
+                guard self.currentSession == startedSession else { return }
                 // An AX error alone does not mean an icon exists. Only recover on fresh
                 // evidence and never feed our own allow/disallow notifications back into a flip.
                 if !attempted, inconclusive, self.isRunning, self.hidesIcon,
@@ -997,6 +997,13 @@ final class ControlCenterMenuBarHider {
         let work = DispatchWorkItem { [weak self] in self?.removeIconIfVisible(manual: false) }
         blindFlipWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    /// Our own flip allows the icon for a moment, which registers its snapshot scenes again. A flip that's
+    /// still settling has written nothing, so scenes registered then are someone else's.
+    private nonisolated static func isOwnSnapshot(isFlipping: Bool, isSettling: Bool,
+                                                  sinceLastFlip: TimeInterval) -> Bool {
+        (isFlipping && !isSettling) || sinceLastFlip < 2
     }
 
     /// A fallback flip only runs for a reason, never on the 15 s check, so the icon doesn't flash.
@@ -1096,10 +1103,12 @@ final class ControlCenterMenuBarHider {
         /// The entry was allowed again, which registered snapshot scenes for an icon.
         var sawSnapshot = false
         var disallowedAt = Date.distantPast
+        /// Disbar stopped during the flip, so the outcome doesn't count.
+        var interrupted = false
     }
 
     /// Flips the entry, waiting for MenuBarAgent to log that it noticed and then that it dropped the
-    /// icon. Nil if Disbar stopped meanwhile.
+    /// icon. Nil if the flip never began because Disbar had already stopped.
     private nonisolated func flipWatchingLog(session started: Int, domain: String, target: String,
                                              signals: WakeSignals?) -> LoggedFlip? {
         let cancelled: () -> Bool = { self.currentSession != started }
@@ -1135,7 +1144,7 @@ final class ControlCenterMenuBarHider {
                 break
             }
         }
-        guard !cancelled() else { return nil }
+        flip.interrupted = cancelled()
         flip.streamAttached = attachedAtStart && signals?.stayedAttached(since: start) == true
         flip.sawSnapshot = signals?.snapshotRegistered(since: start) == true
         return flip
@@ -1221,6 +1230,7 @@ final class ControlCenterMenuBarHider {
                     hasActiveClient: hasActiveClient(), mayGuess: mayGuess)
                 var outcome = FallbackOutcome.noIcon
                 var caught = false
+                var didFlip = false
                 // It can get ready for the next icon while this settles. A flip would call that off.
                 let isWaiting = !manual && interceptor.isArmed
                 var disallowedAt = Date.distantPast
@@ -1245,13 +1255,18 @@ final class ControlCenterMenuBarHider {
                     outcome = .removed
                 } else if let flip = self?.flipWatchingLog(session: startedSession, domain: domain, target: target,
                                                            signals: signals) {
+                    didFlip = true
                     disallowedAt = flip.disallowedAt
-                    if flip.removed && flip.sawSnapshot { LogProof.snapshot.note() }
-                    // A guess that removed nothing isn't a failure, unless an app was recorded meanwhile.
-                    let iconExpected = evidence == .expected || flip.sawSnapshot || hasActiveClient()
-                    outcome = Self.fallbackOutcome(
-                        removed: flip.removed, streamAttached: flip.streamAttached,
-                        iconExpected: iconExpected, unregisterProven: LogProof.unregister.isProven)
+                    if flip.interrupted {
+                        outcome = .cancelled
+                    } else {
+                        if flip.removed && flip.sawSnapshot { LogProof.snapshot.note() }
+                        // A guess that removed nothing isn't a failure, unless an app was recorded meanwhile.
+                        let iconExpected = evidence == .expected || flip.sawSnapshot || hasActiveClient()
+                        outcome = Self.fallbackOutcome(
+                            removed: flip.removed, streamAttached: flip.streamAttached,
+                            iconExpected: iconExpected, unregisterProven: LogProof.unregister.isProven)
+                    }
                 } else {
                     outcome = .cancelled
                 }
@@ -1274,11 +1289,12 @@ final class ControlCenterMenuBarHider {
                     break
                 }
 
-                Task { @MainActor [weak self, outcome, caught, isWaiting, disallowedAt] in
+                Task { @MainActor [weak self, outcome, didFlip, isWaiting, disallowedAt] in
                     guard let self else { return }
                     self.isFlipping = false
-                    // Only a real flip registers scenes of its own. After a catch, they'd mean the icon was drawn.
-                    if !caught && !isWaiting { self.lastBlindFlipFinished = Date() }
+                    // Only a flip that began registers scenes of its own, even if Disbar has stopped since.
+                    // After a skipped one, new scenes are evidence of an icon.
+                    if didFlip { self.lastBlindFlipFinished = Date() }
                     guard self.currentSession == startedSession else { return }
                     switch outcome {
                     case .removed:

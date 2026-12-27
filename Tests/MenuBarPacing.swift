@@ -148,6 +148,85 @@ extension ControlCenterMenuBarHider {
     print("PASS: a log stream that died comes back and says so")
 }
 
+/// A stream that can't start, and one that exits after it was replaced. Stand-in commands play `log`.
+@MainActor func testLogWatcherRecovery() async {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "disbar-log-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let shell = URL(fileURLWithPath: "/bin/sh")
+    let header = "echo 'Filtering the log data'"
+    let writes = OSAllocatedUnfairLock(initialState: [Bool]())
+    let interceptor = IconInterceptor(armDelay: 0) { allowed in writes.withLock { $0.append(allowed) }; return true }
+    interceptor.start()
+    defer { interceptor.stop() }
+    let attaches = OSAllocatedUnfairLock(initialState: 0)
+    var reattaches = 0
+    func makeWatcher(_ executable: URL, _ script: String) -> LiveActivityLogWatcher {
+        LiveActivityLogWatcher(interceptor: interceptor, executable: executable, arguments: ["-c", script],
+                               retryDelay: .milliseconds(100),
+                               onReady: { attaches.withLock { $0 += 1 } },
+                               onReattached: { reattaches += 1 }, onConnection: { _ in }) { _ in }
+    }
+    func wait(_ message: String, until done: () -> Bool) async {
+        for _ in 0..<500 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        precondition(done(), message)
+    }
+    func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+
+    // The command isn't there yet, so launching it throws until it is.
+    let missing = folder.appending(path: "stream")
+    let unstarted = makeWatcher(missing, "\(header); exec sleep 30")
+    unstarted.start()
+    await pause(350)
+    precondition(attaches.withLock { $0 } == 0 && unstarted.signals.hasStopped)
+    try! FileManager.default.createSymbolicLink(at: missing, withDestinationURL: shell)
+    await wait("a stream that failed to start was never retried") { unstarted.signals.isStreamReady && reattaches == 1 }
+    unstarted.stop()
+
+    // Stopping also calls off a retry.
+    let absent = folder.appending(path: "stopped")
+    let stopped = makeWatcher(absent, "\(header); exec sleep 30")
+    stopped.start()
+    stopped.stop()
+    try! FileManager.default.createSymbolicLink(at: absent, withDestinationURL: shell)
+    await pause(400)
+    precondition(!stopped.signals.isStreamReady && attaches.withLock { $0 } == 1, "a stopped watcher started again")
+    print("PASS: a log stream that fails to start is retried until it's stopped")
+
+    // A stream that exits by itself can't report new icons, so the interceptor stops waiting.
+    let exit = folder.appending(path: "exit").path
+    let dying = makeWatcher(shell, "\(header); while [ ! -e '\(exit)' ]; do sleep 0.05; done")
+    dying.start()
+    await wait("the stand-in stream never attached") { dying.signals.isStreamReady }
+    interceptor.arm { true }
+    await wait("the interceptor never armed") { interceptor.isArmed }
+    precondition(FileManager.default.createFile(atPath: exit, contents: nil))
+    await wait("a dead stream left the interceptor waiting") { !interceptor.isArmed }
+    dying.stop()
+
+    // Turning Disbar off and on again replaces the watcher before the old process has exited.
+    let old = makeWatcher(shell, "trap '' TERM; \(header); exec sleep 1")
+    old.start()
+    await wait("the old stream never attached") { old.signals.isStreamReady }
+    interceptor.arm { true }
+    await wait("the interceptor never armed") { interceptor.isArmed }
+    old.stop()
+    interceptor.finishWrites()
+    precondition(!interceptor.isArmed, "stopping the stream left the interceptor waiting")
+    let new = makeWatcher(shell, "\(header); exec sleep 30")
+    new.start()
+    await wait("the new stream never attached") { new.signals.isStreamReady }
+    interceptor.arm { true }
+    await wait("the interceptor never armed again") { interceptor.isArmed }
+    interceptor.finishWrites()
+    let written = writes.withLock { $0 }
+    await pause(1500)
+    interceptor.finishWrites()
+    precondition(interceptor.isArmed && writes.withLock { $0 } == written, "a late exit disrupted the new stream")
+    new.stop()
+    print("PASS: only the current log stream's exit disarms the interceptor")
+}
+
 /// Hiding a new icon as it registers (#39).
 func testInterceptor() {
     let writes = OSAllocatedUnfairLock(initialState: [Bool]())
@@ -335,6 +414,7 @@ func testInterceptor() {
         ControlCenterMenuBarHider.testPacing()
         testInterceptor()
         await testLogReader()
+        await testLogWatcherRecovery()
         testFallbackLogSignals()
         ControlCenterMenuBarHider.testFallbackPacing()
         testHiddenClients()
@@ -447,6 +527,11 @@ extension ControlCenterMenuBarHider {
         precondition(max(BlindFlipTrigger.wake, .logSignal) == .logSignal)
         precondition(max(BlindFlipTrigger.launch, .wake) == .wake)
         precondition(BlindFlipTrigger.logSignal.settle(manual: false) == 1.5)
+        // Only a flip that has begun writing can register scenes of its own.
+        precondition(isOwnSnapshot(isFlipping: true, isSettling: false, sinceLastFlip: 60))
+        precondition(isOwnSnapshot(isFlipping: false, isSettling: false, sinceLastFlip: 1))
+        precondition(!isOwnSnapshot(isFlipping: true, isSettling: true, sinceLastFlip: 60))
+        precondition(!isOwnSnapshot(isFlipping: false, isSettling: false, sinceLastFlip: 2))
         precondition(BlindFlipTrigger.wake.settle(manual: false) == 2.5)
         precondition(BlindFlipTrigger.launch.settle(manual: false) == 4)
         precondition(BlindFlipTrigger.retry.settle(manual: true) == 0)
@@ -1069,6 +1154,8 @@ extension ControlCenterMenuBarHider {
                 precondition(took < 6, "The flip left an already allowed icon showing for \(took) s")
             }
         }
+        precondition(hider.flipWatchingLog(session: session - 1, domain: domain(names[0]), target: base,
+                                           signals: nil) == nil, "a flip that never began reported a result")
         precondition(hider.pendingWrites.wait(timeout: .now()) == .success)
         print("PASS: flips follow the log: proof, a busy MenuBarAgent, a restarted log and an allowed entry")
 
@@ -1097,7 +1184,7 @@ extension ControlCenterMenuBarHider {
     @MainActor static func testFallbackFlips() async {
         let base = "org.disbar.fixture.\(getpid()).fallback"
         let target = "com.apple.accessibility.AXVisualSupportAgent"
-        let names = ["waiting", "guess", "late", "shown"].map { "\(base).\($0)" }
+        let names = ["waiting", "guess", "late", "shown", "skipped", "ended"].map { "\(base).\($0)" }
         let defaults = UserDefaults.standard
         defer {
             for name in names + [ProcessInfo.processInfo.processName] { defaults.removePersistentDomain(forName: name) }
@@ -1186,6 +1273,29 @@ extension ControlCenterMenuBarHider {
         await finish(late)
         precondition(late.consecutiveFlipFailures == 1 && episodeActive)
         print("PASS: guessing at login that there's an icon isn't a failure when nothing uses Protection Override")
+
+        // Nothing uses Protection Override after a wake, so no flip runs and later scenes stay evidence.
+        let skipped = makeHider(names[4]) { false }
+        skipped.blindFlipPending = .wake
+        skipped.removeIconViaLogFallback(manual: false)
+        precondition(skipped.isFlipping)
+        await finish(skipped)
+        precondition(skipped.snapshotCutoff == .distantPast, "a skipped flip hid later evidence")
+
+        // Disbar stops between a flip's two writes: the flip still ran.
+        let ended = makeHider(names[5]) { true }
+        ended.blindFlipPending = .logSignal
+        ended.removeIconViaLogFallback(manual: true)
+        for _ in 0..<500 where ControlCenterAllowlist.isAllowed(domainPath: domain(names[5]), targetBundleID: target) != true {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(ControlCenterAllowlist.isAllowed(domainPath: domain(names[5]), targetBundleID: target) == true)
+        ended.bumpSession()
+        await finish(ended)
+        precondition(ended.lastBlindFlipFinished != .distantPast, "a flip cut short can echo its own scenes")
+        precondition(ended.lastFlipAttempt == .distantPast && ended.consecutiveFlipFailures == 0)
+        precondition(ControlCenterAllowlist.isAllowed(domainPath: domain(names[5]), targetBundleID: target) == false)
+        print("PASS: only a flip that began moves the snapshot cutoff")
     }
 }
 
