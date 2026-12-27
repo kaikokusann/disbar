@@ -205,7 +205,7 @@ nonisolated enum ControlCenterAllowlist {
     /// Whether Disbar has changed either setting since the last restore.
     static var hasSavedOriginals: Bool {
         let defaults = UserDefaults.standard
-        return [visibleBackup, anyHostBackup, trackedBackup].contains { defaults.object(forKey: $0) != nil }
+        return [visibleBackup, anyHostBackup, trackedBackup, duplicatesBackup].contains { defaults.object(forKey: $0) != nil }
     }
 
     private static let anyHostBackup = "originalMenuVisibilityAnyHost"
@@ -231,10 +231,12 @@ nonisolated enum ControlCenterAllowlist {
 
     static func restore(domain: String, target: String, key: String) -> Bool {
         let defaults = UserDefaults.standard
-        if let first = defaults.array(forKey: trackedBackup) {
-            let duplicates = defaults.array(forKey: duplicatesBackup) ?? []
+        // After a downgrade, 1.7.0 restores the first pair and leaves only the duplicates saved.
+        let first = defaults.array(forKey: trackedBackup)
+        let duplicates = defaults.array(forKey: duplicatesBackup) ?? []
+        if first != nil || !duplicates.isEmpty {
             guard var entries = try? readTrackedArray(domainPath: domain),
-                  first.isEmpty || first.count == 2, duplicates.count.isMultiple(of: 2) else { return false }
+                  [nil, 0, 2].contains(first?.count), duplicates.count.isMultiple(of: 2) else { return false }
             let matches = indices(in: entries, target: target)
             // Replace in place, so other apps' entries stay where they are.
             for offset in stride(from: 0, to: duplicates.count, by: 2) {
@@ -247,10 +249,12 @@ nonisolated enum ControlCenterAllowlist {
                 }
             }
             // Last, because removing an entry Disbar added moves the ones after it.
-            if let index = matches.first {
-                entries.replaceSubrange(index..<(index + 2), with: first)
-            } else {
-                entries.insert(contentsOf: first, at: 0)
+            if let first {
+                if let index = matches.first {
+                    entries.replaceSubrange(index..<(index + 2), with: first)
+                } else {
+                    entries.insert(contentsOf: first, at: 0)
+                }
             }
             guard writeTrackedArray(entries, domain: domain) else { return false }
             defaults.removeObject(forKey: trackedBackup)
