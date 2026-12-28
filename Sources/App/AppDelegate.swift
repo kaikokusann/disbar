@@ -6,6 +6,9 @@ import os
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let log = Logger(subsystem: "com.stuible.Disbar", category: "launch")
     let window = WindowModel()
+    /// True once this process holds the instance lock and has started.
+    private var hasStarted = false
+    private static let showWindowRequest = Notification.Name("com.stuible.Disbar.showWindow")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let backgroundFlag = CommandLine.arguments.contains("--background")
@@ -14,15 +17,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let forceReapply = CommandLine.arguments.contains("--reapply")
 
         if AppMover.moveToApplicationsIfNeeded() { return }
-        if !claimInstance() {
-            if background { exit(0) }
-            // AppMover can open its replacement before the previous copy exits.
-            // Keep the window responsive while waiting for the lock to transfer.
-            Task {
-                while !claimInstance() {
-                    try? await Task.sleep(for: .seconds(1))
+        log.notice("Launch: login item=\(loginItem), --background=\(backgroundFlag)")
+        if claimInstance() {
+            start(background: background, forceReapply: forceReapply)
+        } else if background {
+            exit(0)
+        } else {
+            waitForInstance(forceReapply: forceReapply)
+        }
+    }
+
+    /// Another process holds the lock: either the copy this one replaces, still quitting, or a running
+    /// Disbar that this launch was forced beside. Nothing starts here unless the lock is released.
+    private func waitForInstance(forceReapply: Bool) {
+        requestRunningInstanceWindow()
+        Task {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !claimInstance() {
+                if ContinuousClock.now >= deadline {
+                    log.notice("Another instance is still running; exiting")
+                    exit(0)
                 }
+                try? await Task.sleep(for: .milliseconds(200))
             }
+            start(background: false, forceReapply: forceReapply)
+        }
+    }
+
+    private func requestRunningInstanceWindow() {
+        if let id = Bundle.main.bundleIdentifier {
+            NSApp.yieldActivation(toApplicationWithBundleIdentifier: id)
+        }
+        DistributedNotificationCenter.default().postNotificationName(
+            Self.showWindowRequest, object: Bundle.main.bundleIdentifier, userInfo: nil,
+            deliverImmediately: true)
+    }
+
+    private func start(background: Bool, forceReapply: Bool) {
+        hasStarted = true
+        DistributedNotificationCenter.default().addObserver(
+            forName: Self.showWindowRequest, object: Bundle.main.bundleIdentifier, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.window.open() }
         }
         installTerminationSignalHandler()
         LoginItemManager.migrateLegacyLaunchAgent()
@@ -37,12 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { AccessRelauncher.disarm() }
         }
 
-        log.notice("Launch: login item=\(loginItem), --background=\(backgroundFlag)")
         if !background { window.open() }
     }
 
-    // Serialize background starts. The running-app list alone can miss a
-    // simultaneous launch that hasn't finished registering with macOS yet.
+    // Only the holder of this lock starts workers or shows the window. The running-app list alone can
+    // miss a simultaneous launch that hasn't finished registering with macOS yet.
     private func claimInstance() -> Bool {
         guard let id = Bundle.main.bundleIdentifier else { return true }
         let url = URL.applicationSupportDirectory.appendingPathComponent("\(id).lock")
@@ -73,7 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         log.notice("Reopen requested: visible windows=\(flag)")
-        window.open()
+        if hasStarted {
+            window.open()
+        } else {
+            requestRunningInstanceWindow()
+        }
         return false
     }
 
