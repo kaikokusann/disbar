@@ -25,6 +25,8 @@ struct IndicatorChoice: View {
                 .font(.subheadline)
                 .fontWeight(selected ? .semibold : .regular)
                 .foregroundStyle(selected ? .primary : .secondary)
+                // Longer names wrap, as in Spanish.
+                .multilineTextAlignment(.center)
         }
         .opacity(isEnabled ? 1 : 0.5)
         .contentShape(.rect)
