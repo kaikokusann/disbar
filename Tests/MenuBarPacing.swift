@@ -692,6 +692,16 @@ extension ControlCenterMenuBarHider {
         precondition(ControlCenterAllowlist.restore(domain: domain, target: target, key: key))
         checkList(mixed)
         precondition(defaults.object(forKey: "originalDuplicateEntries") == nil)
+        // The same downgrade, restored before anything hides the icon again: only the duplicate is saved.
+        func second(allowed: Bool) -> [Any] { [pair[0], ["isAllowed": allowed, "extra": "second"] as [String: Any]] }
+        seed(pair + other + second(allowed: true))
+        precondition(ControlCenterAllowlist.writeTrackedEntry(domainPath: domain, targetBundleID: target, allowed: false))
+        defaults.removeObject(forKey: "originalTrackedEntry")
+        seed(pair + other + second(allowed: false))
+        precondition(ControlCenterAllowlist.hasSavedOriginals)
+        precondition(ControlCenterAllowlist.restore(domain: domain, target: target, key: key))
+        checkList(pair + other + second(allowed: true))
+        precondition(!ControlCenterAllowlist.hasSavedOriginals)
         // An older version either saved just the first pair or inserted it itself.
         for original in [pair, []] {
             seed(mixed)

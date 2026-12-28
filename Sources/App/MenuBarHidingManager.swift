@@ -81,11 +81,12 @@ final class MenuBarHidingManager {
             start()
         } else if appliedHides != false {
             appliedHides = false
-            // Restoring stops the watchers; restart them if Live Activities still need hiding.
             hider.disableAndRestore { [weak self] in
                 // A failed restore (no access yet) is tried again on the next change or check.
-                if hider.statusError != nil { self?.appliedHides = nil }
-                self?.startIfActive()
+                // Checking right away would retry it at once, over and over.
+                let failed = hider.statusError != nil
+                if failed { self?.appliedHides = nil }
+                self?.startIfActive(checkingApps: !failed)
             }
         }
     }
@@ -207,7 +208,7 @@ final class MenuBarHidingManager {
         startIfActive()
     }
 
-    func startIfActive(forceReapply: Bool = false) {
+    func startIfActive(forceReapply: Bool = false, checkingApps: Bool = true) {
         ControlCenterMenuBarHider.shared.hidesIcon = holdingIcon ? false : effectiveHidesIcon
         guard isActive else {
             ControlCenterMenuBarHider.shared.stopWatchers()
@@ -219,7 +220,7 @@ final class MenuBarHidingManager {
             return
         }
         start(forceRestart: forceReapply)
-        evaluateUntrusted()
+        if checkingApps { evaluateUntrusted() }
     }
 
     /// Returns once every Live Activity and menu bar change made so far is saved.
