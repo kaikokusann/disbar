@@ -1247,7 +1247,7 @@
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Haz clic en **+** debajo de la lista, elige **Disbar** y haz clic en **Añadir**."
           }
         },
@@ -1282,7 +1282,7 @@
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Haz clic en **+**, elige **Disbar** y haz clic en **Añadir**."
           }
         },
@@ -1317,7 +1317,7 @@
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Haz clic en **Eludir protecciones del sistema**, luego en **Aceptar** junto a cada elemento y en **Activar acceso total al disco**."
           }
         },
@@ -1352,7 +1352,7 @@
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Haz clic en **Anular protecciones del sistema**, luego en **Aceptar** junto a cada elemento y en **Permitir anular las protecciones del sistema y las apps**."
           }
         },
@@ -2594,7 +2594,7 @@
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Introduce tu contraseña si se te pide."
           }
         },

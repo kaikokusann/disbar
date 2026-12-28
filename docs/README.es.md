@@ -5,7 +5,7 @@
 </h1>
 
 <p align="center">
-  Oculta la molesta actividad en directo y el icono de la barra de menús de la <strong>Anulación de las protecciones del sistema y las apps</strong>. ¡Planta cara al Estado niñera de Apple!
+  Oculta la molesta actividad en directo y el icono de la barra de menús que aparecen con la <strong>Anulación de las protecciones del sistema y las apps</strong>. ¡Planta cara al Estado niñera de Apple!
 </p>
 
 <p align="center">
