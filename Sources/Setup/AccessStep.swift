@@ -47,7 +47,7 @@ struct AccessStep: View {
                         NumberedSteps(steps: [
                             "Click **Open Settings…**",
                             "Click **+** below the list, choose **Disbar**, then click **Add**.",
-                            "Click **OK** next to each item, then **Allow System & App Protection Override**.",
+                            "Click **Override System Protections**, then **OK** next to each item and **Allow System & App Protection Override**.",
                             "Enter your password if asked.",
                         ])
                     }

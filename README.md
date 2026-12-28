@@ -34,7 +34,7 @@
 1. **Install:** open the DMG and drag **Disbar** to **Applications**.
 2. **Open Disbar** and click **Continue** on the welcome screen.
 3. **Allow access:** click **Allow…** next to each settings file, then **Allow** in the window that opens. If macOS asks about data from other apps, click **Allow**. No Full Disk Access needed.
-   - **System & App Protection Override (recommended):** lets Disbar confirm the menu bar icon is gone and remove it again right away if it returns. Without it, Disbar still hides the icon using macOS's log, but can't confirm it on screen. Click **Open Settings…**, add Disbar with **+**, click **OK** next to each item, then **Allow System & App Protection Override**.
+   - **System & App Protection Override (recommended):** lets Disbar confirm the menu bar icon is gone and remove it again right away if it returns. Without it, Disbar still hides the icon using macOS's log, but can't confirm it on screen. Click **Open Settings…**, add Disbar with **+**, click **Override System Protections**, then **OK** next to each item and **Allow System & App Protection Override**.
 4. Click **Continue** and **choose what you see:** **None**, **Menu Bar Icon** or **Live Activity**. If you choose the icon or the Live Activity, use **Show it for** to pick **All Apps** or only **Untrusted Apps**. Then click **Done**.
 
 Disbar only changes two of macOS's own settings files: Control Center's menu bar list (`~/Library/Group Containers/group.com.apple.controlcenter/Library/Preferences`) and the list of apps with a hidden Live Activity (`~/Library/Preferences/com.apple.universalaccess.plist`). Nothing leaves your Mac.
