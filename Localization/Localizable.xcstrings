@@ -885,25 +885,25 @@
         }
       }
     },
-    "Click **OK** next to each item, then **Allow System & App Protection Override**." : {
+    "Click **Override System Protections**, then **OK** next to each item and **Allow System & App Protection Override**." : {
       "comment" : "The names in bold are buttons. For the ones in System Settings, use the exact wording macOS uses in this language.",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нажмите **OK** рядом с каждым пунктом, затем «**Разрешить обход защиты системы и приложений**»."
+            "state" : "needs_review",
+            "value" : "Нажмите «**Обойти защиту системы**», затем **OK** рядом с каждым пунктом и «**Разрешить обход защиты системы и приложений**»."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "依次点击每项旁边的**好**，然后点击**允许系统与App保护覆盖**。"
+            "state" : "needs_review",
+            "value" : "点击**覆盖系统保护**，依次点击每项旁边的**好**，再点击**允许系统与App保护覆盖**。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "逐一點選各項目旁的 **好**，再點選 **允許覆蓋系統與 App 防護**。"
+            "state" : "needs_review",
+            "value" : "點選 **覆蓋系統防護**，逐一點選各項目旁的 **好**，再點選 **允許覆蓋系統與 App 防護**。"
           }
         }
       }
