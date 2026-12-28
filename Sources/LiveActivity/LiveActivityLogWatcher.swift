@@ -18,11 +18,23 @@ final class LiveActivityLogWatcher {
     private let onConnection: @MainActor (pid_t) -> Void
     private let onEvent: @MainActor (LogEvent) -> Void
     private var shouldRun = false
+    /// Changes whenever a stream starts or is stopped, so an old process that exits late touches nothing.
+    private let generation = OSAllocatedUnfairLock(initialState: 0)
+    private var retry: Task<Void, Never>?
+    private let executable: URL
+    /// Nil for the `log stream` arguments. Tests run a command of their own.
+    private let arguments: [String]?
+    private let retryDelay: Duration
 
-    init(interceptor: IconInterceptor, onReady: @escaping @Sendable () -> Void = {},
+    init(interceptor: IconInterceptor, executable: URL = URL(fileURLWithPath: "/usr/bin/log"),
+         arguments: [String]? = nil, retryDelay: Duration = .seconds(2),
+         onReady: @escaping @Sendable () -> Void = {},
          onReattached: @escaping @MainActor () -> Void = {},
          onConnection: @escaping @MainActor (pid_t) -> Void, onEvent: @escaping @MainActor (LogEvent) -> Void) {
         self.interceptor = interceptor
+        self.executable = executable
+        self.arguments = arguments
+        self.retryDelay = retryDelay
         self.onReady = onReady
         self.onReattached = onReattached
         self.onConnection = onConnection
@@ -73,8 +85,8 @@ final class LiveActivityLogWatcher {
         shouldRun = true
         guard process == nil else { return }
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
-        p.arguments = [
+        p.executableURL = executable
+        p.arguments = arguments ?? [
             "stream", "--style", "compact", "--level", "default", "--predicate",
             #"(process == "MenuBarAgent" AND ((category == "SystemItemMenuBarPreferences" AND eventMessage CONTAINS "trackedApplications") OR (category == "ProcessWorkspace" AND eventMessage CONTAINS "AXVisualSupportAgent" AND eventMessage CONTAINS "com.apple.appkit.status-items:" AND (eventMessage CONTAINS "Registered new scene" OR eventMessage CONTAINS "Unregistering scene")))) OR (process == "MenuBarAgent" AND category == "liveActivities" AND eventMessage CONTAINS "active") OR (process == "MenuBarAgent" AND category == "scenes" AND eventMessage CONTAINS "clientDidConnectWith" AND eventMessage CONTAINS "AXVisualSupportAgent") OR (process == "MenuBarAgent" AND category == "statusItems" AND eventMessage CONTAINS "Creating status item") OR (process == "AXVisualSupportAgent" AND (eventMessage CONTAINS "Showing the menu extra" OR eventMessage CONTAINS "Removed the menu extra"))"#
         ]
@@ -139,21 +151,22 @@ final class LiveActivityLogWatcher {
                 }
             }
         }
+        let generation = generation
+        let started = generation.withLock { $0 += 1; return $0 }
         p.terminationHandler = { [weak self] ended in
-            signals.markStreamStopped()
-            interceptor.disarm()
+            // A replacement watcher shares the interceptor, so only the current stream may disarm it.
+            // Checked here, not on main, which may be busy.
+            generation.withLock {
+                guard $0 == started else { return }
+                signals.markStreamStopped()
+                interceptor.disarm()
+            }
             Task { @MainActor [weak self] in
                 reader.cancel()
                 // A stop()/start() may already have replaced this process; leave the new one alone.
-                // The strong reference is scoped to this closure so the backoff doesn't keep the watcher alive.
-                let restart: Bool = {
-                    guard let self, self.process === ended else { return false }
-                    self.process = nil
-                    return self.shouldRun
-                }()
-                guard restart else { return }
-                try? await Task.sleep(for: .seconds(2))
-                if let self, self.shouldRun { self.start() }
+                guard let self, self.process === ended else { return }
+                self.process = nil
+                self.restartLater()
             }
         }
         // Closes the pipe only once nothing reads it anymore.
@@ -166,12 +179,30 @@ final class LiveActivityLogWatcher {
         } catch {
             reader.cancel()
             process = nil
+            // What's logged before a retry attaches is lost, as with a stream that died.
+            signals.markStreamStopped()
+            restartLater()
+        }
+    }
+
+    private func restartLater() {
+        retry?.cancel()
+        // Holds the watcher weakly, so waiting doesn't keep it alive.
+        retry = Task { @MainActor [weak self, retryDelay] in
+            try? await Task.sleep(for: retryDelay)
+            guard !Task.isCancelled, let self, self.shouldRun else { return }
+            self.start()
         }
     }
 
     func stop() {
         shouldRun = false
+        retry?.cancel()
+        retry = nil
+        generation.withLock { $0 += 1 }
         signals.markStreamStopped()
+        // The process's exit no longer disarms the interceptor, so do it now, before a replacement starts.
+        if process != nil { interceptor.disarm() }
         if let process, process.isRunning { process.terminate() }
         reader?.cancel()
         reader = nil
