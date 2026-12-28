@@ -47,8 +47,9 @@ final class AppModel {
     private(set) var openAtLogin = LoginItemManager.isEnabled
     private(set) var loginNeedsApproval = LoginItemManager.needsApproval
     private(set) var controlCenterAccess = FileAccess.controlCenterReadable()
-    /// Starts as a guess (one grant usually comes with the other), replaced by the real check in refresh().
-    private(set) var preferencesAccess = FileAccess.controlCenterReadable()
+    /// False until checked, so nothing is enabled on a guess. refresh() checks off the main thread.
+    private(set) var preferencesAccess = FileAccess.lastPreferencesAnswer ?? false
+    private(set) var preferencesChecked = FileAccess.lastPreferencesAnswer != nil
     private(set) var protectionOverrideAllowed = AXIsProcessTrusted()
     private(set) var menuBarError: LocalizedStringResource?
     private(set) var isUnsupported = false
@@ -172,10 +173,10 @@ final class AppModel {
     private func seedTrustFromHiddenFlags() {
         let before = TrustStore.trusted
         let removed = removedClients
-        ProtectionOverrideManager.loadPersistedHiddenClients { [weak self] hidden in
-            guard let self, let hidden, TrustStore.trusted == before else { return }
+        ProtectionOverrideManager.loadSavedTrust { [weak self] saved in
+            guard let self, let saved, TrustStore.trusted == before else { return }
             let me = Bundle.main.bundleIdentifier
-            TrustStore.trusted = Set(hidden.filter { $0 != me && !removed.contains($0) })
+            TrustStore.trusted = saved.filter { $0 != me && !removed.contains($0) }
             self.trustedIDs = TrustStore.trusted
             self.refreshUntrustedInControl()
         }
@@ -195,9 +196,7 @@ final class AppModel {
         }
     }
 
-    func isTrusted(_ client: DetectedClient) -> Bool {
-        mode == .selectedApps && !trustPushPending ? client.isLiveActivityHidden : trustedIDs.contains(client.id)
-    }
+    func isTrusted(_ client: DetectedClient) -> Bool { trustedIDs.contains(client.id) }
 
     func setTrusted(_ trusted: Bool, for client: DetectedClient) {
         TrustStore.setTrusted(trusted, client.id)
@@ -222,7 +221,10 @@ final class AppModel {
         } else {
             let now = Date()
             let tapOwners = Set(ProtectionOverrideManager.activeModifyingTapBundleIDs())
-            result = listedClients.filter { !isTrusted($0) && TrustStore.isInControl($0, now: now, tapOwners: tapOwners) }
+            // A hide that's still saved means no Live Activity is showing, whatever the switch says.
+            result = listedClients.filter {
+                !isTrusted($0) && !$0.isLiveActivityHidden && TrustStore.isInControl($0, now: now, tapOwners: tapOwners)
+            }
         }
         animate(\.untrustedInControl, to: result)
     }
@@ -231,15 +233,17 @@ final class AppModel {
 
     enum Access { case full, partial, none }
 
+    /// What the window reports. Until Preferences has been checked it goes by Control Center, so no
+    /// warning flashes up meanwhile. Controls use `preferencesAccess`, which stays false until then.
     var access: Access {
-        switch (controlCenterAccess, preferencesAccess) {
+        switch (controlCenterAccess, preferencesChecked ? preferencesAccess : controlCenterAccess) {
         case (true, true): .full
         case (false, false): .none
         default: .partial
         }
     }
 
-    var hasAnyAccess: Bool { access != .none }
+    var hasAnyAccess: Bool { controlCenterAccess || preferencesAccess }
 
     /// Whether Live Activity hiding is both selected and supported on this macOS.
     var hidesLiveActivity: Bool {
@@ -391,7 +395,10 @@ final class AppModel {
         clientsLoaded = true
         if mode == .selectedApps && !trustPushPending {
             // Live Activity for untrusted apps: trust is the hidden flag; mirror it for switching.
-            let trusted = Set(listedClients.filter(\.isLiveActivityHidden).map(\.id))
+            // A switch being written now already shows its new value.
+            let trusted = TrustStore.mirrored(
+                hidden: Set(listedClients.filter(\.isLiveActivityHidden).map(\.id)),
+                unsaved: TrustStore.unsaved.filter { pendingHidden[$0.key] == nil })
             if TrustStore.trusted != trusted { TrustStore.trusted = trusted }
             trustedIDs = trusted
         }
@@ -448,9 +455,11 @@ final class AppModel {
         let (controlCenter, preferences) = await Task.detached(priority: .utility) {
             (FileAccess.controlCenterReadable(), FileAccess.preferencesWritable(maxAge: maxAge))
         }.value
-        let gained = (controlCenter && !controlCenterAccess) || (preferences && !preferencesAccess)
+        let gained = (controlCenter && !controlCenterAccess)
+            || (preferences && preferencesChecked && !preferencesAccess)
         controlCenterAccess = controlCenter
         preferencesAccess = preferences
+        preferencesChecked = true
         // Access was just granted: apply right away, no Quit & Reopen needed.
         if gained { MenuBarHidingManager.shared.startIfActive() }
     }

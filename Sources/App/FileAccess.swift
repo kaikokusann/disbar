@@ -29,6 +29,9 @@ enum FileAccess {
     private static let probeKey = "DisbarAccessCheck"
     private static let cache = OSAllocatedUnfairLock<(writable: Bool, checked: Date)?>(initialState: nil)
 
+    /// The last check's answer, however old, or nil if there hasn't been one. Doesn't check.
+    nonisolated static var lastPreferencesAnswer: Bool? { cache.withLock { $0?.writable } }
+
     /// Disbar can save com.apple.universalaccess. Anyone can read that file, but macOS refuses writes
     /// without access, so this writes a throwaway key and removes it again. The answer is reused for
     /// `maxAge` seconds, since each check starts two processes.
