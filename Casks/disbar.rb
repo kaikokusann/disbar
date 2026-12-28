@@ -14,21 +14,16 @@ cask "disbar" do
 
   app "Disbar.app"
 
-  # Older binaries would launch the GUI and wait forever on --restore.
-  if version.to_s == "1.3.3"
-    uninstall quit: "com.stuible.Disbar"
-  else
-    uninstall quit:   "com.stuible.Disbar",
-              script: {
-                # Launch through LaunchServices so macOS checks Disbar's own file access, not
-                # the terminal's. If the restore still fails, uninstall anyway; the saved originals
-                # are kept for a reinstall's in-app Uninstall.
-                executable:   "/usr/bin/open",
-                args:         ["-W", "-n", "-a", "#{appdir}/Disbar.app", "--args", "--restore"],
-                sudo:         false,
-                must_succeed: false,
-              }
-  end
+  uninstall quit:   "com.stuible.Disbar",
+            script: {
+              # Launch through LaunchServices so macOS checks Disbar's own file access, not
+              # the terminal's. If the restore still fails, uninstall anyway; the saved originals
+              # are kept for a reinstall's in-app Uninstall.
+              executable:   "/usr/bin/open",
+              args:         ["-W", "-n", "-a", "#{appdir}/Disbar.app", "--args", "--restore"],
+              sudo:         false,
+              must_succeed: false,
+            }
 
   zap trash: [
     "~/Library/Preferences/com.stuible.Disbar.plist",

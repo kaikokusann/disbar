@@ -9,7 +9,7 @@ import unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
-from strings_report import problems, report, states
+from strings_report import problems, report, same, states
 
 KEY = "%@ and %lld more aren't trusted."
 
@@ -31,7 +31,8 @@ class Problems(unittest.TestCase):
         self.assertEqual(list(problems(key, localization)), [])
 
     def broken(self, key, localization, expected):
-        self.assertTrue(any(expected in p for p in problems(key, localization)), list(problems(key, localization)))
+        found = list(problems(key, localization))
+        self.assertTrue(any(expected in p for p in found), found)
 
     def test_plain_text(self):
         self.ok("Off", unit("Выкл."))
@@ -70,6 +71,16 @@ class Problems(unittest.TestCase):
         self.broken(KEY, substituted(text="ещё %#@more@", other="%arg"), "placeholders")
         self.broken(KEY, unit("%1$@ + %#@more@"), "placeholders")
 
+    def test_escaped_percent_signs(self):
+        self.broken("Used %@", unit("%1$%%@"), "placeholders")
+        self.broken("Used %@", unit("%%@"), "placeholders")
+        self.broken("Step %lld", unit("%l%%ld"), "placeholders")
+        self.ok("Used %@", unit("%%%@"))
+        self.broken(KEY, substituted(other="%%arg"), "needs %arg")
+        self.broken(KEY, substituted(other="%arg %%%"), "no other placeholder")
+        self.ok(KEY, substituted(other="%arg %%"))
+        self.ok(KEY, substituted(other="%%%arg"))
+
     def test_states_include_substitutions(self):
         localization = substituted(other="%arg")
         localization["substitutions"]["more"]["variations"]["plural"]["few"] = unit("%arg", "needs_review")
@@ -98,6 +109,32 @@ class Problems(unittest.TestCase):
             "C": {"localizations": {"ru": unit("В", "new")}}, "D": {}, "E": {"shouldTranslate": False}})
         self.assertEqual(code, 0)
         self.assertIn("ru: 1 of 4 confirmed, 1 to review, 1 unfinished, 1 missing", output)
+
+
+class Same(unittest.TestCase):
+    CATALOG = {"sourceLanguage": "en", "strings": {"Off": {}}}
+
+    def compare(self, changes):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = pathlib.Path(folder, "old"), pathlib.Path(folder, "new")
+            old.write_text(json.dumps(self.CATALOG), encoding="utf-8")
+            new.write_text(json.dumps({**self.CATALOG, **changes}), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                return same(old, new), output.getvalue()
+
+    def test_identical_catalogs(self):
+        self.assertEqual(self.compare({}), (0, ""))
+
+    def test_changed_strings(self):
+        code, output = self.compare({"strings": {"On": {}}})
+        self.assertEqual(code, 1)
+        self.assertIn("not in the catalog: 'On'", output)
+        self.assertIn("no longer in the code: 'Off'", output)
+
+    def test_changed_source_language(self):
+        code, output = self.compare({"sourceLanguage": "fr"})
+        self.assertEqual(code, 1)
+        self.assertIn("source language changed: 'en' to 'fr'", output)
 
 
 if __name__ == "__main__":
