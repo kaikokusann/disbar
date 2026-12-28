@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One icon-only button in an `AddRemoveBar`.
 struct AddRemoveBarButton: View {
     let title: LocalizedStringResource
     let systemImage: String

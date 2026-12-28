@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The Disbar window after setup: a status header, the Protection Override Indicator picker,
-/// General, and (for Untrusted Apps) the Trusted Apps list.
+/// The Disbar window after setup.
 struct MainView: View {
     let model: AppModel
 

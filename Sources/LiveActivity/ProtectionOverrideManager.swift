@@ -91,7 +91,6 @@ enum ProtectionOverrideManager {
         return deduped.filter { !removing.contains($0) }
     }
 
-    @discardableResult
     private static func runDefaults(_ arguments: [String]) -> Data? {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
@@ -359,7 +358,7 @@ enum ProtectionOverrideManager {
             guard !restoring.withLock({ $0 }) else { return }
             switch mode {
             case .allApps:
-                setAllDetected(true, includingSelf: true, checkAccess: true)
+                hideAllDetected(checkAccess: true)
             case .selectedApps:
                 hideNewClients()
             case .shown:
@@ -381,13 +380,11 @@ enum ProtectionOverrideManager {
             // All Apps and Shown replace the per-app choices, including any still waiting to be saved.
             if newMode != .selectedApps { TrustStore.unsaved = [:] }
             // During uninstall restore, skip the change but still report back so callers never hang.
-            if canWrite && !restoring.withLock({ $0 }) {
-                if isPrivateAPIAvailable {
-                    switch newMode {
-                    case .allApps: setAllDetected(true, includingSelf: true)
-                    case .shown: showHiddenByDisbar()
-                    case .selectedApps: rememberKnown(detectedClients().map(\.id))
-                    }
+            if canWrite && !restoring.withLock({ $0 }) && isPrivateAPIAvailable {
+                switch newMode {
+                case .allApps: hideAllDetected()
+                case .shown: showHiddenByDisbar()
+                case .selectedApps: rememberKnown(detectedClients().map(\.id))
                 }
             }
             let clients = detectedClients()
@@ -579,31 +576,30 @@ enum ProtectionOverrideManager {
         defaults.set(originals, forKey: originalsKey)
     }
 
-    private static func setAllDetected(_ hidden: Bool, includingSelf: Bool, checkAccess: Bool = false) {
+    /// Includes Disbar itself.
+    private static func hideAllDetected(checkAccess: Bool = false) {
         let saved = persistedDomain()
         var ids = detectedClients(saved: saved).map(\.id)
         rememberKnown(ids)
-        if includingSelf, let bid = Bundle.main.bundleIdentifier, !ids.contains(bid) {
+        if let bid = Bundle.main.bundleIdentifier, !ids.contains(bid) {
             ids.append(bid)
         }
         // Showing covers every client in the hidden list, but only active clients count as detected
         // once shown. When switching back to All Apps, also re-hide clients Disbar previously hid or
         // saw recently: macOS can keep a Live Activity on screen after an unhidden app quits and
         // drops out of DisplayInUseState.
-        if hidden {
-            let defaults = UserDefaults.standard
-            let originals = defaults.dictionary(forKey: originalsKey) as? [String: Bool] ?? [:]
-            let recentCutoff = Date().addingTimeInterval(-600)
-            let lastUsed = defaults.dictionary(forKey: lastUsedKey) as? [String: Date] ?? [:]
-            var extra = Set(originals.keys)
-            for (id, date) in lastUsed where date >= recentCutoff {
-                extra.insert(id)
-            }
-            for id in extra.sorted() where !ids.contains(id) {
-                ids.append(id)
-            }
+        let defaults = UserDefaults.standard
+        let originals = defaults.dictionary(forKey: originalsKey) as? [String: Bool] ?? [:]
+        let recentCutoff = Date().addingTimeInterval(-600)
+        let lastUsed = defaults.dictionary(forKey: lastUsedKey) as? [String: Date] ?? [:]
+        var extra = Set(originals.keys)
+        for (id, date) in lastUsed where date >= recentCutoff {
+            extra.insert(id)
         }
-        setClients(ids, hidden: hidden, savedBefore: hiddenClients(in: saved), checkAccess: checkAccess)
+        for id in extra.sorted() where !ids.contains(id) {
+            ids.append(id)
+        }
+        setClients(ids, hidden: true, savedBefore: hiddenClients(in: saved), checkAccess: checkAccess)
     }
 
     @discardableResult

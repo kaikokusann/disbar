@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One line of the welcome step: an icon, a title, and a sentence.
 struct WelcomeFeature<Icon: View>: View {
     let title: LocalizedStringResource
     let subtitle: LocalizedStringResource

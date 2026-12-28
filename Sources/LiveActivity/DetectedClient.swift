@@ -1,9 +1,4 @@
-import AppKit
-import CoreFoundation
-import CoreGraphics
-import Darwin
 import Foundation
-import notify
 
 struct DetectedClient: Identifiable, Hashable, Sendable {
     let id: String // Client identifier passed to _AXAPIUsage* (bundle ID or executable path)

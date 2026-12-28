@@ -112,23 +112,9 @@ final class ControlCenterMenuBarHider {
     /// Called when macOS reports Protection Override activity, so the menu bar icon for untrusted
     /// apps can be re-evaluated.
     var onClientActivity: (@MainActor (_ hold: Bool) -> Void)?
-    private(set) var isApplied: Bool = false
-    private(set) var iconCurrentlyVisible: Bool = false
-
-    private nonisolated static var controlCenterPrefsDir: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Group Containers/group.com.apple.controlcenter/Library/Preferences")
-    }
 
     private nonisolated static var controlCenterDomainPath: String {
-        controlCenterPrefsDir
-            .appendingPathComponent("group.com.apple.controlcenter")
-            .path
-    }
-
-    private var controlCenterPlistURL: URL {
-        Self.controlCenterPrefsDir
-            .appendingPathComponent("group.com.apple.controlcenter.plist")
+        FileAccess.controlCenterURL.appendingPathComponent("group.com.apple.controlcenter").path
     }
 
     /// Control Center's allowlist. Tests use one of their own.
@@ -151,13 +137,10 @@ final class ControlCenterMenuBarHider {
         }
     }
 
-    /// Checks whether this process can read (scoped access or Full Disk Access) the Control Center group container.
-    var hasFullDiskAccess: Bool { Self.fullDiskAccessGranted() }
-
-    /// Safe to call from any thread.
+    /// Checks whether this process can read (scoped access or Full Disk Access) the Control Center group
+    /// container. Safe to call from any thread.
     nonisolated static func fullDiskAccessGranted() -> Bool {
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Group Containers/group.com.apple.controlcenter/Library/Preferences")
+        let dir = FileAccess.controlCenterURL
         if FileManager.default.isReadableFile(atPath: dir.appendingPathComponent("group.com.apple.controlcenter.plist").path) {
             return true
         }
@@ -203,18 +186,12 @@ final class ControlCenterMenuBarHider {
                 ProtectionOverrideManager.applyInBackground()
             },
             onEventTapAdded: { [weak self] in
-                self?.onClientActivity?(true)
-                ProtectionOverrideManager.hideActiveTapOwnersInBackground { [weak self] in
-                    guard let self, self.isRunning, self.hidesIcon else { return }
-                    self.expectIcon()
-                    self.ensureHidden()
-                }
+                self?.noteActivityAndHideTapOwners()
                 ProtectionOverrideManager.applyInBackground()
             }
         )
         clientWatcher?.start()
 
-        verifyTimer?.invalidate()
         verifyTimer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.onClientActivity?(false)
@@ -296,8 +273,6 @@ final class ControlCenterMenuBarHider {
             replacementRetry?.cancel()
             cancelBlindFlips()
         }
-        isApplied = false
-        iconCurrentlyVisible = false
         statusError = nil
         let domain = domainPath
         let target = targetBundleID
@@ -360,12 +335,12 @@ final class ControlCenterMenuBarHider {
         return false
     }
 
-    /// The icon should be hidden, but Disbar is out of automatic attempts for now: no restarts left
-    /// and live flips waiting out their long backoff (2 to 30 minutes).
     /// Restores of macOS's menu bar settings still running (each may restart MenuBarAgent).
     private(set) var restoresInFlight = 0
     var isRestoring: Bool { restoresInFlight > 0 }
 
+    /// The icon should be hidden, but Disbar is out of automatic attempts for now: no restarts left
+    /// and live flips waiting out their long backoff (2 to 30 minutes).
     var hasGivenUpOnIcon: Bool {
         hidesIcon && Self.automaticRestartsRemaining == 0 && consecutiveFlipFailures >= 2
             && !isApplying && !isFlipping && !restartPending
@@ -413,15 +388,20 @@ final class ControlCenterMenuBarHider {
         if restarted, !restartPending { scheduleBlindFlip(.agentRestart) }
     }
 
-    /// A Live Activity started or the fallback icon was re-shown: hide immediately, then re-check
-    /// shortly after (macOS registers the new client in DisplayInUseState a moment later).
-    private func handleActivity() {
+    /// Reports the activity, and hides new event tap owners without waiting for macOS to list them.
+    private func noteActivityAndHideTapOwners() {
         onClientActivity?(true)
         ProtectionOverrideManager.hideActiveTapOwnersInBackground { [weak self] in
             guard let self, self.isRunning, self.hidesIcon else { return }
             self.expectIcon()
             self.ensureHidden()
         }
+    }
+
+    /// A Live Activity started or the fallback icon was re-shown: hide immediately, then re-check
+    /// shortly after (macOS registers the new client in DisplayInUseState a moment later).
+    private func handleActivity() {
+        noteActivityAndHideTapOwners()
         if expectation.withLock({ $0.isActive(at: Date()) }) {
             ensureHidden()
         }
@@ -455,8 +435,7 @@ final class ControlCenterMenuBarHider {
         ProtectionOverrideManager.applyInBackground()
         guard hidesIcon else { return }
 
-        guard hasFullDiskAccess else {
-            isApplied = false
+        guard Self.fullDiskAccessGranted() else {
             statusError = "Allow access to the menu bar settings so Disbar can update them."
             return
         }
@@ -478,7 +457,6 @@ final class ControlCenterMenuBarHider {
         // This spends the restart budget; once it's empty only the flip (with backoff) is retried.
         let inLaunchWindow = Date() < launchWindowEnds
         let mayEscalate = !forceRestart
-            && Self.automaticRestartsRemaining > 0
             && consecutiveFlipFailures >= Self.flipsBeforeRestart
             && (trusted || (Self.episodeActive && !Self.isAbsenceClockRunning))
             && canRestart
@@ -530,11 +508,9 @@ final class ControlCenterMenuBarHider {
                 if confirmedHidden {
                     // Icon has stayed gone: the episode is over, start fresh next time.
                     self.resetEpisodePacing()
-                    self.iconCurrentlyVisible = false
                 }
                 switch result {
                 case .alreadyApplied, .applied:
-                    self.isApplied = true
                     self.statusError = nil
                     self.isUnsupported = false
                     if result.changed { self.lastPrefApply = applyStart }
@@ -549,7 +525,6 @@ final class ControlCenterMenuBarHider {
                         self.removeIconIfVisible(manual: false)
                     }
                 case .failed(let message), .unsupported(let message):
-                    self.isApplied = false
                     self.statusError = message
                     if case .unsupported = result { self.isUnsupported = true }
                 }
@@ -765,6 +740,36 @@ final class ControlCenterMenuBarHider {
         }
     }
 
+    /// A manual flip is always allowed and clears the failure count. So does an automatic one once
+    /// the long cooldown has passed.
+    private func pacingAllowsFlip(manual: Bool) -> Bool {
+        if manual {
+            consecutiveFlipFailures = 0
+            return true
+        }
+        if consecutiveFlipFailures >= 2,
+           Self.automaticRestartsRemaining == 0,
+           Date().timeIntervalSince(lastFlipAttempt) > flipCooldown {
+            // Out of restarts: retry the flip on a long backoff (2m, 4m ... 30m).
+            consecutiveFlipFailures = 0
+            flipCooldownRounds += 1
+        }
+        // While a restart is pending or cooling down, keep trying live writes
+        // on their own schedule. Exhausted budgets retain the long cooldown.
+        return pacing.canFlip(at: uptime, pending: restartPending, remaining: Self.automaticRestartsRemaining,
+                              failures: consecutiveFlipFailures, limit: Self.flipsBeforeRestart)
+    }
+
+    /// Recheck before escalating instead of waiting for the 15-second timer.
+    private func recheckBeforeEscalating(session startedSession: Int) {
+        guard !restartPending, Self.automaticRestartsRemaining > 0, uptime >= pacing.restartAfter else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.currentSession == startedSession else { return }
+            self.ensureHidden()
+        }
+    }
+
     /// Check the icon directly when possible. If AX is inconclusive, require a fresh snapshot for recovery.
     private func removeIconIfVisible(manual: Bool) {
         guard isRunning || manual, hidesIcon else {
@@ -778,20 +783,7 @@ final class ControlCenterMenuBarHider {
         }
         blindFlipPending = nil
         guard !isFlipping else { return }
-        if manual {
-            consecutiveFlipFailures = 0
-        } else if consecutiveFlipFailures >= 2,
-                  Self.automaticRestartsRemaining == 0,
-                  Date().timeIntervalSince(lastFlipAttempt) > flipCooldown {
-            // Out of restarts: retry the flip on a long backoff (2m, 4m ... 30m).
-            consecutiveFlipFailures = 0
-            flipCooldownRounds += 1
-        }
-        // While a restart is pending or cooling down, keep trying live writes
-        // on their own schedule. Exhausted budgets retain the long cooldown.
-        guard manual || pacing.canFlip(at: uptime, pending: restartPending,
-            remaining: Self.automaticRestartsRemaining, failures: consecutiveFlipFailures,
-            limit: Self.flipsBeforeRestart) else { return }
+        guard pacingAllowsFlip(manual: manual) else { return }
 
         isFlipping = true
         let domain = domainPath
@@ -916,7 +908,6 @@ final class ControlCenterMenuBarHider {
             // A removal starts the hidden clock; it only counts once the icon stays away.
             if removed { confirmedHidden = Self.noteIconAbsent() }
             let inconclusive = checked && lastState.visible == nil
-            let observedVisibility = lastState.visible
             let sawHidden = confirmedHidden
             // A busy MenuBarAgent can read both writes of a quick flip at once and miss the change. Follow
             // it with a normal flip right away: only that one counts as a failure and starts the backoff.
@@ -950,16 +941,9 @@ final class ControlCenterMenuBarHider {
                     self.consecutiveFlipFailures = removed ? 0 : self.consecutiveFlipFailures + 1
                     if removed { self.flipCooldownRounds = 0 }
                 }
-                if let observedVisibility { self.iconCurrentlyVisible = observedVisibility }
                 if missedQuickFlip { self.removeIconIfVisible(manual: false) }
-                // Recheck before escalating instead of waiting for the 15-second timer.
-                if attempted && !removed && !manual && inLaunchWindow && !self.restartPending &&
-                    Self.automaticRestartsRemaining > 0 && self.uptime >= self.pacing.restartAfter {
-                    Task { @MainActor [weak self] in
-                        try? await Task.sleep(for: .seconds(1))
-                        guard let self, self.currentSession == startedSession else { return }
-                        self.ensureHidden()
-                    }
+                if attempted && !removed && !manual && inLaunchWindow {
+                    self.recheckBeforeEscalating(session: startedSession)
                 }
             }
         }
@@ -1175,17 +1159,7 @@ final class ControlCenterMenuBarHider {
               Self.shouldTryFallbackFlip(manual: manual, pending: blindFlipPending,
                                          episodeActive: Self.episodeActive,
                                          absenceClockRunning: Self.isAbsenceClockRunning) else { return }
-        if manual {
-            consecutiveFlipFailures = 0
-        } else if consecutiveFlipFailures >= 2,
-                  Self.automaticRestartsRemaining == 0,
-                  Date().timeIntervalSince(lastFlipAttempt) > flipCooldown {
-            consecutiveFlipFailures = 0
-            flipCooldownRounds += 1
-        }
-        guard manual || pacing.canFlip(at: uptime, pending: restartPending,
-            remaining: Self.automaticRestartsRemaining, failures: consecutiveFlipFailures,
-            limit: Self.flipsBeforeRestart) else { return }
+        guard pacingAllowsFlip(manual: manual) else { return }
 
         let trigger = blindFlipPending ?? .retry
         blindFlipPending = nil
@@ -1306,15 +1280,7 @@ final class ControlCenterMenuBarHider {
                         if !manual { self.pacing.flipped(at: self.uptime) }
                         self.lastFlipAttempt = Date()
                         self.consecutiveFlipFailures += 1
-                        // Recheck before escalating instead of waiting for the 15-second timer.
-                        if !manual && inLaunchWindow && !self.restartPending &&
-                            Self.automaticRestartsRemaining > 0 && self.uptime >= self.pacing.restartAfter {
-                            Task { @MainActor [weak self] in
-                                try? await Task.sleep(for: .seconds(1))
-                                guard let self, self.currentSession == startedSession else { return }
-                                self.ensureHidden()
-                            }
-                        }
+                        if !manual && inLaunchWindow { self.recheckBeforeEscalating(session: startedSession) }
                     case .unknown:
                         // Unconfirmed flips back off too, so a detached log stream or new log wording
                         // can't flash the icon on every 15 s check.
@@ -1399,7 +1365,6 @@ final class ControlCenterMenuBarHider {
                 continue
             }
 
-            // Confirm the menu bar (MenuBarAgent or AXVisualSupportAgent) is actually hit-testable there.
             var hitEl: AXUIElement?
             let err = AXUIElementCopyElementAtPosition(
                 systemWide,
@@ -1443,7 +1408,6 @@ final class ControlCenterMenuBarHider {
     // MARK: - Observers
 
     private func installObservers() {
-        removeObservers()
         let nc = NSWorkspace.shared.notificationCenter
 
         workspaceObservers.append(

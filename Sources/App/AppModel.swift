@@ -289,8 +289,6 @@ final class AppModel {
         for client in newClients { listOrder[client.id] = listOrder.count }
     }
 
-    var hiddenCount: Int { listedClients.filter(\.isLiveActivityHidden).count }
-
     // MARK: - Actions
 
     func retryMenuBarAction() {
@@ -323,11 +321,13 @@ final class AppModel {
 
     func setOpenAtLogin(_ enabled: Bool) {
         LoginItemManager.setEnabled(enabled)
+        refreshLoginStatus()
+    }
+
+    private func refreshLoginStatus() {
         let status = LoginItemManager.status
-        let isEnabled = status == .enabled
-        let needsApproval = status == .requiresApproval
-        openAtLogin = isEnabled
-        loginNeedsApproval = needsApproval
+        openAtLogin = status == .enabled
+        loginNeedsApproval = status == .requiresApproval
     }
 
     func setHidden(_ hidden: Bool, for client: DetectedClient) {
@@ -362,21 +362,20 @@ final class AppModel {
         trustedIDs = TrustStore.trusted
         MenuBarHidingManager.shared.evaluateUntrusted()
         ProtectionOverrideManager.addInBackground(clientID: bundleID) { [weak self] fetched in
-            guard let self else { return }
-            self.applyClients(fetched)
-            let removed = ProtectionOverrideManager.removedClients
-            self.removedClients = removed
+            self?.applyClientsAndRemovals(fetched)
         }
     }
 
     /// The minus button: take an app off the list and show its Live Activity again.
     func remove(_ client: DetectedClient) {
         ProtectionOverrideManager.removeInBackground(clientID: client.id) { [weak self] fetched in
-            guard let self else { return }
-            self.applyClients(fetched)
-            let removed = ProtectionOverrideManager.removedClients
-            self.removedClients = removed
+            self?.applyClientsAndRemovals(fetched)
         }
+    }
+
+    private func applyClientsAndRemovals(_ fetched: [DetectedClient]) {
+        applyClients(fetched)
+        removedClients = ProtectionOverrideManager.removedClients
     }
 
     private func applyClients(_ fetched: [DetectedClient]) {
@@ -423,10 +422,7 @@ final class AppModel {
 
     func refresh() {
         ProtectionOverrideManager.loadDetectedClients { [weak self] clients in
-            guard let self else { return }
-            self.applyClients(clients)
-            let removed = ProtectionOverrideManager.removedClients
-            self.removedClients = removed
+            self?.applyClientsAndRemovals(clients)
         }
         let currentMode = ProtectionOverrideManager.mode
         mode = currentMode
@@ -435,11 +431,7 @@ final class AppModel {
         iconForUntrustedApps = MenuBarHidingManager.shared.showsIconForUntrustedApps
         if mode != .selectedApps { trustedIDs = TrustStore.trusted }
         refreshUntrustedInControl()
-        let loginStatus = LoginItemManager.status
-        let isEnabled = loginStatus == .enabled
-        openAtLogin = isEnabled
-        let needsApproval = loginStatus == .requiresApproval
-        loginNeedsApproval = needsApproval
+        refreshLoginStatus()
         let allowed = AXIsProcessTrusted()
         protectionOverrideAllowed = allowed
         let error = MenuBarHidingManager.shared.statusError

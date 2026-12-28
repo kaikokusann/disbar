@@ -1,5 +1,4 @@
 import Foundation
-import notify
 import os
 
 /// Bridges KVO on `UserDefaults` for `DisplayInUseState`, passing the new `Data?` directly so

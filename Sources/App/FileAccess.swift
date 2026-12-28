@@ -18,9 +18,6 @@ enum FileAccess {
     static let universalAccessURL = home
         .appendingPathComponent("Library/Preferences/com.apple.universalaccess.plist", isDirectory: false)
 
-    static let controlCenterFolder = "~/Library/Group Containers/group.com.apple.controlcenter"
-    static let universalAccessFile = "~/Library/Preferences/com.apple.universalaccess.plist"
-
     /// Disbar can read (and so edit) Control Center's preferences.
     nonisolated static func controlCenterReadable() -> Bool {
         ControlCenterMenuBarHider.fullDiskAccessGranted()
@@ -78,16 +75,14 @@ enum FileAccess {
         fileprivate var bookmarkKey: String { "accessBookmark.\(rawValue)" }
     }
 
-    /// Asks for each location Disbar can't use yet, one Open panel at a time. Returns false if the
-    /// person cancels, so the caller stops instead of showing the next panel.
+    /// Asks for each location Disbar can't use yet, one Open panel at a time. Canceling one stops
+    /// before the next.
     @MainActor
-    @discardableResult
-    static func request(_ locations: [Location]) -> Bool {
+    static func request(_ locations: [Location]) {
         for location in locations {
-            guard request(location) else { return false }
+            guard request(location) else { return }
         }
         forgetCachedAnswer()
-        return true
     }
 
     @MainActor
