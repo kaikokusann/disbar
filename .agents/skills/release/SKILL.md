@@ -19,9 +19,10 @@ The skill runs in three phases and **stops after phase 1**. The user tests the b
    - For each language in the release, say whether its translation is verified and which strings are missing (see **Translations** in `AGENTS.md`).
 2. **Version.** Update `CFBundleShortVersionString` in `Info.plist` and increment `CFBundleVersion`. If the release has grown beyond its name, say so and rename the `release/<version>` branch to match.
 3. **Final review.** Run the `review-pr` skill on the branch: one reviewer, checked findings, fixes, then a re-review by a different reviewer.
-4. **Notes.** Write `scripts/notes/<version>.md` following `docs/releasing.md`:
-   - changes for users, with an issue link beside each;
-   - verified fixes kept separate from experimental ones;
+4. **Notes.** Write `scripts/notes/<version>.md` using the layout in `docs/releasing.md`:
+   - only its standard sections as headings, never a heading for a single feature or fix;
+   - one short bullet per change people will notice, with its issue or PR link;
+   - fixes that still need confirmation under **Known issues**, separate from verified ones;
    - a **Thank you** section built from the issue and PR discussions and the `Co-authored-by` trailers on this release's commits, saying exactly how each person helped.
 
    Then run `scripts/check-notes.sh <version>` and fix everything it reports. Preview the result with `python3 scripts/notes_to_html.py scripts/notes/<version>.md`.

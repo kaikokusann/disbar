@@ -10,11 +10,47 @@
 
 ## Release notes and credits
 
-- Describe what changed for users. **Link each issue the release addresses** beside the relevant change. Use full Markdown links such as [#12](https://github.com/stuible/disbar/issues/12) so they also work in Sparkle.
-- Distinguish verified fixes from experimental support. If confirmation is pending, say what was tested, what still needs checking, and where to report results. Keep the issue open and avoid automatic closing keywords in the PR.
+Every release uses the same sections, so people can find what they're looking for. `scripts/check-notes.sh` checks the layout.
+
+### Layout
+
+1. **Start with one or two sentences** that sum up the release, without a heading.
+2. **Then use only these headings,** at the `##` level and in this order. Leave out any that would be empty, except **Thank you**.
+
+   | Heading | What goes in it |
+   |---|---|
+   | `## New` | Things Disbar couldn't do before, including new languages. |
+   | `## Improved` | Things that already worked and are now better. |
+   | `## Fixed` | Things that were broken. |
+   | `## Known issues` | Problems that remain, and fixes that still need confirmation. |
+   | `## Thank you` | Everyone who helped. |
+
+3. **Never give a feature or fix its own heading.** Each change is one bullet: a short bold name, one to three sentences, then its links. Put the change people will care about most first.
+4. **Use only paragraphs, single-level bullets, bold, `code` and links.** Sparkle's update window doesn't show numbered lists, nested bullets, tables or images properly. If a change needs steps, link to the README.
+
+```markdown
+Disbar now speaks Spanish, and setup includes a step it was missing.
+
+## New
+
+- **Spanish.** All of Disbar is translated, including setup and menus. [#56](https://github.com/stuible/disbar/pull/56)
+
+## Fixed
+
+- **Missing setup step.** Setup now tells you to click **Override System Protections**. [#68](https://github.com/stuible/disbar/pull/68)
+
+## Thank you
+
+- [@atleugim](https://github.com/atleugim) found the missing setup step. [#56](https://github.com/stuible/disbar/pull/56)
+```
+
+### Content
+
+- Describe what changed for the person using Disbar, not how the code changed. Leave out changes nobody would notice, such as refactoring, tests and release tooling.
+- **Link the issue or PR for each change** at the end of its bullet. Use full Markdown links such as [#12](https://github.com/stuible/disbar/issues/12) so they also work in Sparkle.
+- Distinguish verified fixes from experimental support. If confirmation is pending, put it under **Known issues**: say what was tested, what still needs checking, and where to report results. Keep the issue open and avoid automatic closing keywords in the PR.
 - Never say the update "arrives automatically" or similar.
-- **End with a Thank you section** crediting the people who reported issues, shared diagnostics, suggested features or fixes, tested builds, or contributed code. Credit upstream projects and their contributors when their work informed the release. Verify handles against the discussion, link profiles, and say exactly how each person helped.
-- For example, [@MisterSilvereagle](https://github.com/MisterSilvereagle) reported [#12](https://github.com/stuible/disbar/issues/12) and shared a screenshot, [@YSP18SCM35Z](https://github.com/YSP18SCM35Z) pointed us to [NoLive](https://github.com/syscl/NoLive), and [@syscl](https://github.com/syscl) and the NoLive contributors shared the approach that informed Disbar’s preference changes.
+- **Thank you** credits the people who reported issues, shared diagnostics, suggested features or fixes, tested builds, or contributed code. Give each person one bullet that starts with their linked handle and says exactly how they helped. Verify handles against the discussion. Credit upstream projects and their contributors when their work informed the release.
 
 ## Publish and verify
 
