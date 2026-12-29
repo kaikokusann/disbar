@@ -21,7 +21,7 @@ This file and `CLAUDE.md` (a symlink to it) are tracked. If `AGENTS.local.md` ex
 | `docs/README.<language>.md` | The README in other languages, named with the catalog's language codes and linked from the top of `README.md`. |
 | `scripts/screenshots.sh` (+ `screenshots.swift`) | Takes the READMEs' Light and Dark screenshots of the main window in every language, into `Assets/screenshots/`. Run it when the UI changes. It uses a throwaway build with a fixed state, so the installed Disbar isn't touched. If it says a source file has changed, update the edits it makes to that file. |
 | `scripts/release.sh` | Notarize, DMG and zip, GitHub release, `appcast.xml`, Homebrew cask. Notes go in `scripts/notes/<version>.md`. |
-| `scripts/install-test-build.sh`, `coauthor.sh`, `check-notes.sh` | Hand a build over for testing; print a contributor's `Co-authored-by` trailer; check release notes (and a PR body, with `--pr`) before publishing. |
+| `scripts/install-test-build.sh`, `coauthor.sh`, `check-notes.sh` | Hand a build over for testing; print a contributor's `Co-authored-by` trailer; check the layout, links and credits in release notes (and a PR body, with `--pr`) before publishing. |
 
 - Swift 6 language mode, SwiftUI with AppKit, target `arm64-apple-macosx27.3`.
 - Build: `./build.sh`. Run: `ditto build/Disbar.app /Applications/Disbar.app && open /Applications/Disbar.app`.
@@ -33,6 +33,7 @@ This file and `CLAUDE.md` (a symlink to it) are tracked. If `AGENTS.local.md` ex
 
 Conventions:
 - Release notes never say the update "arrives automatically" or similar.
+- Release notes use the standard sections in `docs/releasing.md` (**New**, **Improved**, **Fixed**, **Known issues**, **Thank you**), with a bullet per change and no headings for single features.
 - No AI or Claude attribution in commits, PRs, or code.
 - Commit only when asked. If on `main`, branch first.
 - Clean up once work is merged into `main`: remove its worktrees (`git worktree remove <path>`) and delete its local branches, including `pr-<n>` review branches. Leave branches on GitHub, for history. First check that nothing would be lost: no uncommitted changes, and every commit is in `main` or on GitHub. If something would be, ask the user.

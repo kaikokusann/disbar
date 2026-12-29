@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks release notes before publishing:
 # - no "arrives automatically" style lines
-# - a Thank you section
+# - the layout in docs/releasing.md: a summary, the standard sections in order, and one bullet per change
 # - every issue/PR link resolves, and #numbers are full links (Sparkle needs them)
 # - every @handle exists and links to its own profile
 # With --pr N, also checks that the PR body uses no closing keywords.
@@ -20,7 +20,35 @@ problem() { echo "✗ $*"; fail=1; }
 if grep -niE 'automatic(ally)?[^.]*update|update[^.]*automatic|arrives automatically' "$file"; then
   problem "mentions the update arriving automatically"
 fi
-grep -qE '^#+ *Thank you' "$file" || problem "no Thank you section"
+if ! python3 - "$file" <<'PY'
+import re, sys
+order = ["New", "Improved", "Fixed", "Known issues", "Thank you"]
+found, wrong, bullets, summary = [], [], {}, False
+for number, line in enumerate(open(sys.argv[1], encoding="utf-8").read().splitlines(), 1):
+    def bad(why): wrong.append(f"  line {number}: {why}: {line.strip()[:70]}")
+    if not line.strip(): continue
+    if line.startswith("#"):
+        name = line.removeprefix("## ")
+        if name not in order: bad("not one of the standard sections")
+        else: found.append(name)
+        bullets[name] = 0
+    elif re.match(r"\s*\d+[.)]\s|\s+[-*+]\s|\s*\||\s*!\[", line): bad("Sparkle can't show this list, table or image")
+    elif not bullets: summary = True
+    elif not line.startswith("- "): bad("only bullets go in a section")
+    else:
+        section = list(bullets)[-1]
+        bullets[section] += 1
+        if section == "Thank you":
+            if not line.startswith("- [@"): bad("start with a linked handle")
+        elif not line.startswith("- **"): bad("start with a short bold name")
+if not summary: wrong.append("  no summary before the first section")
+if "Thank you" not in found: wrong.append("  no Thank you section")
+if found != [name for name in order if name in found]: wrong.append(f"  sections repeated or out of order: {', '.join(found)}")
+wrong += [f"  {name} is empty" for name, count in bullets.items() if not count]
+print("\n".join(wrong), end="\n" if wrong else "")
+sys.exit(bool(wrong))
+PY
+then problem "layout doesn't follow docs/releasing.md"; fi
 
 # Bare #123 not inside a Markdown link
 if sed -E 's/\[#[0-9]+\]\([^)]*\)//g' "$file" | grep -nE '(^|[^/&])#[0-9]+'; then
