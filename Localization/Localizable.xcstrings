@@ -1346,7 +1346,7 @@
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Klicke auf **Schutzfunktionen des Systems umgehen**, dann neben jedem Eintrag auf **OK** und auf **Umgehen der Schutzfunktionen für System und Apps erlauben**."
           }
         },
