@@ -5,6 +5,53 @@
     <link>https://raw.githubusercontent.com/stuible/disbar/main/appcast.xml</link>
 <!-- ITEMS -->
     <item>
+      <title>Disbar 1.7.3</title>
+      <pubDate>Tue, 29 Dec 2026 03:40:16 +0000</pubDate>
+      <sparkle:version>16</sparkle:version>
+      <sparkle:shortVersionString>1.7.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>27.3</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+<style>
+:root { color-scheme: light dark; }
+body { font: 13px -apple-system, system-ui, sans-serif; margin: 12px 14px; line-height: 1.45; }
+h2, h3 { font-size: 14px; margin: 0 0 8px; }
+ul { padding-left: 18px; margin: 0 0 10px; }
+li { margin-bottom: 6px; }
+p { margin: 0 0 10px; }
+code { font: 12px ui-monospace, Menlo, monospace; }
+a { color: -apple-system-control-accent; }
+</style>
+<p>Disbar now speaks Spanish and German, setup includes a step it was missing, and several rare problems are fixed.</p>
+<h3>New</h3>
+<ul>
+<li><strong>Spanish and German.</strong> All of Disbar is translated, including setup, menus and error messages, and there's a README in <a href="https://github.com/stuible/disbar/blob/main/docs/README.es.md">Spanish</a> and <a href="https://github.com/stuible/disbar/blob/main/docs/README.de.md">German</a>. Disbar uses the same language as your Mac. <a href="https://github.com/stuible/disbar/pull/56">#56</a> <a href="https://github.com/stuible/disbar/pull/54">#54</a></li>
+</ul>
+<h3>Improved</h3>
+<ul>
+<li><strong>Safer moves to Applications.</strong> When you open a newer copy of Disbar from somewhere else, such as Downloads, it checks the new copy before it replaces the installed one. <a href="https://github.com/stuible/disbar/pull/60">#60</a></li>
+<li><strong>Newer updater.</strong> Disbar now includes Sparkle 2.11.1, which has a security fix for partial updates. Disbar only uses full updates, so it wasn't affected. <a href="https://github.com/stuible/disbar/pull/66">#66</a></li>
+<li><strong>Better Simplified Chinese.</strong> The app and the README read more naturally. <a href="https://github.com/stuible/disbar/pull/55">#55</a></li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li><strong>Missing setup step.</strong> The steps for System &amp; App Protection Override now include clicking <strong>Override System Protections</strong>. <a href="https://github.com/stuible/disbar/pull/68">#68</a></li>
+<li><strong>Trusted Apps.</strong> If macOS doesn't save a change to your list, Disbar keeps your choice and tries again instead of switching it back. <a href="https://github.com/stuible/disbar/pull/62">#62</a></li>
+<li><strong>Opening Disbar twice.</strong> If a second copy starts, it shows the window of the one already running and then quits. <a href="https://github.com/stuible/disbar/pull/60">#60</a></li>
+<li><strong>Menu bar icon without Protection Override.</strong> Disbar no longer ignores an icon that appears just after it skipped an attempt to hide one, and it tries again if it can't start reading macOS's log. <a href="https://github.com/stuible/disbar/pull/63">#63</a></li>
+<li><strong>Restoring the menu bar settings.</strong> Going back to Disbar 1.7.0 could leave some of macOS's original settings unrestored. Disbar now restores those too, and no longer retries over and over if a restore fails. <a href="https://github.com/stuible/disbar/pull/61">#61</a></li>
+</ul>
+<h3>Thank you</h3>
+<ul>
+<li><a href="https://github.com/trhuxtonr">@trhuxtonr</a> translated Disbar into Spanish and reviewed the Spanish README. <a href="https://github.com/stuible/disbar/pull/56">#56</a></li>
+<li><a href="https://github.com/atleugim">@atleugim</a> reviewed the Spanish translation, tested it in the app, and found the missing setup step and suggested its wording. <a href="https://github.com/stuible/disbar/pull/56">#56</a></li>
+<li><a href="https://github.com/andreasgoetzke">@andreasgoetzke</a> translated Disbar into German and corrected the German README. <a href="https://github.com/stuible/disbar/pull/54">#54</a></li>
+<li><a href="https://github.com/diegopetrucci">@diegopetrucci</a> spotted the Sparkle security update and worked out how it affects Disbar. <a href="https://github.com/stuible/disbar/pull/66">#66</a></li>
+<li><a href="https://github.com/Quentin668">@Quentin668</a> improved the Simplified Chinese wording in the app and the README. <a href="https://github.com/stuible/disbar/pull/34">#34</a> <a href="https://github.com/stuible/disbar/pull/48">#48</a></li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/stuible/disbar/releases/download/v1.7.3/Disbar-1.7.3.zip" sparkle:edSignature="VzXkl6T8GDfIzeAQK4IX3l8xQ7mHTJ4OkPQy+SNoKknrM9ynQRqtuYQV9ia04tNvuEo1ngevHUhKapk50GR8Aw==" length="5174677" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>Disbar 1.7.2</title>
       <pubDate>Thu, 24 Dec 2026 21:57:31 +0000</pubDate>
       <sparkle:version>15</sparkle:version>
