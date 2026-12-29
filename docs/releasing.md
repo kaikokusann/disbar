@@ -21,8 +21,8 @@ Every release uses the same sections, so people can find what they're looking fo
    |---|---|
    | `## New` | Things Disbar couldn't do before, including new languages. |
    | `## Improved` | Things that already worked and are now better. |
-   | `## Fixed` | Things that were broken. |
-   | `## Known issues` | Problems that remain, and fixes that still need confirmation. |
+   | `## Fixed` | Things that were broken, including fixes that still need confirmation. |
+   | `## Known issues` | Problems that remain. |
    | `## Thank you` | Everyone who helped. |
 
 3. **Never give a feature or fix its own heading.** Each change is one bullet: a short bold name, one to three sentences, then its links. Put the change people will care about most first.
@@ -48,7 +48,7 @@ Disbar now speaks Spanish, and setup includes a step it was missing.
 
 - Describe what changed for the person using Disbar, not how the code changed. Leave out changes nobody would notice, such as refactoring, tests and release tooling.
 - **Link the issue or PR for each change** at the end of its bullet. Use full Markdown links such as [#12](https://github.com/stuible/disbar/issues/12) so they also work in Sparkle.
-- Distinguish verified fixes from experimental support. If confirmation is pending, put it under **Known issues**: say what was tested, what still needs checking, and where to report results. Keep the issue open and avoid automatic closing keywords in the PR.
+- **Say when a fix still needs confirmation.** Keep it under **Fixed**, and use its bullet to say what was tested and ask people to report in the linked issue whether it works for them. Keep the issue open and avoid automatic closing keywords in the PR.
 - Never say the update "arrives automatically" or similar.
 - **Thank you** credits the people who reported issues, shared diagnostics, suggested features or fixes, tested builds, or contributed code. Give each person one bullet that starts with their linked handle and says exactly how they helped. Verify handles against the discussion. Credit upstream projects and their contributors when their work informed the release.
 

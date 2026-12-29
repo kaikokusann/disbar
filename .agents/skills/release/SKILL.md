@@ -22,7 +22,7 @@ The skill runs in three phases and **stops after phase 1**. The user tests the b
 4. **Notes.** Write `scripts/notes/<version>.md` using the layout in `docs/releasing.md`:
    - only its standard sections as headings, never a heading for a single feature or fix;
    - one short bullet per change people will notice, with its issue or PR link;
-   - fixes that still need confirmation under **Known issues**, separate from verified ones;
+   - fixes that still need confirmation under **Fixed**, with a note that says so and asks people to report back;
    - a **Thank you** section built from the issue and PR discussions and the `Co-authored-by` trailers on this release's commits, saying exactly how each person helped.
 
    Then run `scripts/check-notes.sh <version>` and fix everything it reports. Preview the result with `python3 scripts/notes_to_html.py scripts/notes/<version>.md`.
